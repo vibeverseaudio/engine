@@ -31,6 +31,7 @@ import { decodeAiff } from '../utils/aiff-reader.js';
 import { WavWriter } from '../utils/wav-writer.js';
 import { loadKits, saveKit, deleteKit, autoGenerateKit } from '../kits.js';
 import { checkAiServer, generateAndCatalog } from '../ai-bridge.js';
+import { GENRE_TRACK_PRESETS, PRESET_GENRES } from '../genre-presets.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PROJECT_ROOT = join(__dirname, '..', '..');
@@ -111,6 +112,8 @@ export function startServer(port = 3000) {
         await handleAiStatus(req, res);
       } else if (path === '/api/ai-generate' && req.method === 'POST') {
         await handleAiGenerate(req, res);
+      } else if (path === '/api/genre-presets') {
+        sendJSON(res, { genres: PRESET_GENRES, presets: GENRE_TRACK_PRESETS });
       } else if (path === '/api/compose' && req.method === 'POST') {
         await handleCompose(req, res);
       } else if (path === '/api/stem-import' && req.method === 'POST') {
@@ -348,6 +351,7 @@ async function handleCompose(req, res) {
   // Mix
   const mixer = new Mixer({
     sampleRate: arrangement.sampleRate,
+    genre: composer.genre,
     trackEffects: opts.trackEffects || {},
     masterEffects: opts.masterEffects || {},
   });
@@ -542,6 +546,7 @@ async function handleRemix(req, res) {
 
   const mixer = new Mixer({
     sampleRate: cached.arrangement.sampleRate,
+    genre: cached.genre,
     trackEffects: opts.trackEffects || {},
     masterEffects: opts.masterEffects || {},
   });

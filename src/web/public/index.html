@@ -1118,6 +1118,12 @@
 
       <!-- Track Effects Grid -->
       <div class="section-title" style="margin-top: 20px;">Track Effects</div>
+      <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 8px;">
+        <select id="fxPreset" onchange="loadGenrePreset(this.value)" style="flex: 1;">
+          <option value="">-- No Preset --</option>
+        </select>
+        <button onclick="resetEffectsGrid()" style="font-size: 10px; padding: 3px 8px; background: var(--surface); color: var(--text-dim); border: 1px solid var(--border); border-radius: 4px; cursor: pointer;" title="Reset to defaults">Reset</button>
+      </div>
       <div id="trackEffectsGrid" style="font-size: 10px; overflow-x: auto;">
         <table style="width: 100%; border-collapse: collapse;">
           <thead>
@@ -1473,6 +1479,70 @@ function buildTrackEffectsPayload() {
 }
 
 initEffectsGrid();
+
+// ─── FX Presets ──────────────────────────────────────────────
+let genrePresets = {};
+
+async function loadGenrePresets() {
+  try {
+    const res = await fetch('/api/genre-presets');
+    const data = await res.json();
+    genrePresets = data.presets || {};
+    const sel = document.getElementById('fxPreset');
+    sel.innerHTML = '<option value="">-- No Preset --</option>' +
+      data.genres.map(g => `<option value="${g}">${g.charAt(0).toUpperCase() + g.slice(1)}</option>`).join('');
+  } catch { /* ignore */ }
+}
+
+function loadGenrePreset(genre) {
+  if (!genre || !genrePresets[genre]) {
+    resetEffectsGrid();
+    return;
+  }
+  const preset = genrePresets[genre];
+  const defaults = { reverb: true, delay: true, eq: true };
+
+  for (const track of EFFECT_TRACKS) {
+    if (!trackEffectState[track]) trackEffectState[track] = {};
+    const trackPreset = preset[track] || {};
+    for (const fx of EFFECT_TYPES) {
+      if (fx.key === 'reverb' || fx.key === 'delay') {
+        // Send effects: on by default, off only if explicitly disabled
+        trackEffectState[track][fx.key] = trackPreset[fx.key]?.enabled !== false;
+      } else if (fx.key === 'eq') {
+        // EQ: on if preset has eq params or by default
+        trackEffectState[track][fx.key] = trackPreset.eq?.enabled !== false;
+      } else {
+        // Insert effects: on if preset enables them
+        trackEffectState[track][fx.key] = trackPreset[fx.key]?.enabled === true;
+      }
+    }
+  }
+  initEffectsGrid();
+}
+
+function resetEffectsGrid() {
+  const defaults = { reverb: true, delay: true, eq: true };
+  for (const track of EFFECT_TRACKS) {
+    trackEffectState[track] = {};
+    for (const fx of EFFECT_TYPES) {
+      trackEffectState[track][fx.key] = defaults[fx.key] || false;
+    }
+  }
+  initEffectsGrid();
+  document.getElementById('fxPreset').value = '';
+}
+
+// Auto-sync: when genre dropdown changes, set FX preset to match
+document.getElementById('genre').addEventListener('change', function() {
+  const genre = this.value;
+  if (genre !== 'random' && genrePresets[genre]) {
+    document.getElementById('fxPreset').value = genre;
+    loadGenrePreset(genre);
+  }
+});
+
+loadGenrePresets();
 
 // ─── Compose ──────────────────────────────────────────────────
 async function compose() {

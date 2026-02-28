@@ -14,7 +14,8 @@ import { writeFile, mkdir } from 'fs/promises';
 import { join, dirname } from 'path';
 import { WavWriter } from './utils/wav-writer.js';
 import { durationToSamples } from './utils/music-theory.js';
-import { monoReverb, stereoDelay, compressor, eq3Band, saturation, chorus, bitcrusher, sidechainCompress } from './effects.js';
+import { monoReverb, stereoDelay, compressor, eq3Band, saturation, chorus, bitcrusher, sidechainCompress, brickwallLimiter } from './effects.js';
+import { resolveTrackEffects } from './genre-presets.js';
 
 // Default mix levels per instrument type
 const DEFAULT_LEVELS = {
@@ -81,6 +82,7 @@ export class Mixer {
     this.channels = 2; // Stereo
     this.levels = { ...DEFAULT_LEVELS, ...opts.levels };
     this.masterGain = opts.masterGain || 0.85;
+    this.genre = opts.genre || null;
     this.trackEffects = opts.trackEffects || {};   // { trackName: { compressor: {enabled,..}, saturation: {..}, ... } }
     this.masterEffects = opts.masterEffects || {};  // { eq: {enabled,..}, compressor: {..} }
   }
@@ -92,8 +94,9 @@ export class Mixer {
    */
   render(arrangement) {
     const totalSamples = arrangement.totalSamples;
-    const genre = arrangement.genre || 'pop';
+    const genre = this.genre || arrangement.genre || 'pop';
     const preset = GENRE_PRESETS[genre] || DEFAULT_PRESET;
+    const effectiveTrackEffects = resolveTrackEffects(genre, this.trackEffects);
 
     // Phase 1: Flatten all tracks across sections into full-length buffers
     const trackBuffers = {};
@@ -140,14 +143,17 @@ export class Mixer {
     for (const [trackName, buffer] of Object.entries(trackBuffers)) {
       const sends = TRACK_SENDS[trackName] || { reverb: 0.15, delay: 0.1, eq: {} };
       const level = this.levels[trackName] || { gain: 0.5, pan: 0 };
-      const fx = this.trackEffects[trackName] || {};
+      const fx = effectiveTrackEffects[trackName] || {};
 
-      // Per-track EQ (can be disabled via fx.eq.enabled === false)
+      // Per-track EQ: merge genre preset eq with TRACK_SENDS eq
       let processed = buffer;
       if (fx.eq?.enabled === false) {
         // Skip EQ
-      } else if (sends.eq && (sends.eq.lowGain || sends.eq.midGain || sends.eq.highGain)) {
-        processed = eq3Band(buffer, sends.eq);
+      } else {
+        const eqParams = { ...sends.eq, ...fx.eq };
+        if (eqParams.lowGain || eqParams.midGain || eqParams.highGain) {
+          processed = eq3Band(buffer, eqParams);
+        }
       }
 
       // Per-track compressor
@@ -175,16 +181,18 @@ export class Mixer {
         processed = sidechainCompress(processed, trackBuffers.kick, fx.sidechain);
       }
 
-      // Add to reverb send bus (can be disabled)
-      const reverbSend = fx.reverb?.enabled === false ? 0 : sends.reverb;
+      // Add to reverb send bus — honor send level overrides from genre presets
+      const reverbSend = fx.reverb?.enabled === false ? 0
+        : fx.reverb?.sendLevel ?? sends.reverb;
       if (reverbSend > 0) {
         for (let i = 0; i < totalSamples; i++) {
           reverbBus[i] += processed[i] * reverbSend;
         }
       }
 
-      // Add to delay send bus (can be disabled)
-      const delaySend = fx.delay?.enabled === false ? 0 : sends.delay;
+      // Add to delay send bus — honor send level overrides from genre presets
+      const delaySend = fx.delay?.enabled === false ? 0
+        : fx.delay?.sendLevel ?? sends.delay;
       if (delaySend > 0) {
         for (let i = 0; i < totalSamples; i++) {
           delayBus[i] += processed[i] * delaySend;
@@ -274,6 +282,14 @@ export class Mixer {
     for (let i = 0; i < left.length; i++) {
       left[i] = Math.tanh(compLeft[i] * 1.1) / 1.1;
       right[i] = Math.tanh(compRight[i] * 1.1) / 1.1;
+    }
+
+    // 4b. Brick-wall limiter (ceiling=0.98, prevents any clipping)
+    const limitedLeft = brickwallLimiter(left, { ceiling: 0.98 });
+    const limitedRight = brickwallLimiter(right, { ceiling: 0.98 });
+    for (let i = 0; i < left.length; i++) {
+      left[i] = limitedLeft[i];
+      right[i] = limitedRight[i];
     }
 
     // 5. Final normalize to 0.95 peak

@@ -11,7 +11,7 @@
  */
 
 import { readFile, writeFile, mkdir } from 'fs/promises';
-import { join } from 'path';
+import { join, basename } from 'path';
 import { fileURLToPath } from 'url';
 import { dirname } from 'path';
 
@@ -27,6 +27,7 @@ import {
 import { NOTE_NAMES, getChord, pick } from './utils/music-theory.js';
 import { generateReaperProject } from './exporters/reaper-project.js';
 import { generateAbletonProject } from './exporters/ableton-project.js';
+import { resolveTrackEffects } from './genre-presets.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PROJECT_ROOT = join(__dirname, '..');
@@ -398,6 +399,200 @@ async function reanalyze() {
   console.log(`Catalog saved to: ${catalog.indexPath}`);
 }
 
+// ─── Showcase Command ──────────────────────────────────────────
+
+const SHOWCASE_DIR = join(PROJECT_ROOT, 'showcase');
+
+async function demoShowcase() {
+  console.log('╔═══════════════════════════════════════════════════════╗');
+  console.log('║         AI Music Engine - Showcase Generator          ║');
+  console.log('╚═══════════════════════════════════════════════════════╝');
+
+  // Step 1: Ensure sample library exists
+  const catalog = new SampleCatalog(SAMPLES_DIR);
+  await catalog.load();
+  if (catalog.samples.length === 0) {
+    console.log('\nGenerating sample library...');
+    await generateSamples();
+    await catalog.load();
+  }
+
+  // Step 2: Compose 6 showcase pieces
+  const pieces = [
+    { genre: 'lofi',   key: 'D',  bpm: 85  },
+    { genre: 'edm',    key: 'A',  bpm: 128 },
+    { genre: 'hiphop', key: 'G',  bpm: 90  },
+    { genre: 'pop',    key: 'C',  bpm: 120 },
+    { genre: 'trap',   key: 'F',  bpm: 140 },
+    { genre: 'jazz',   key: 'Bb', bpm: 100 },
+  ];
+
+  const results = [];
+
+  for (const piece of pieces) {
+    console.log(`\nComposing: ${piece.genre} in ${piece.key} at ${piece.bpm} BPM...`);
+
+    const composer = new Composer({
+      key: piece.key,
+      bpm: piece.bpm,
+      genre: piece.genre,
+      structure: piece.genre === 'edm' ? 'edm' : piece.genre === 'lofi' ? 'lofi' : 'simple',
+      humanize: true,
+      useMarkov: true,
+      catalog,
+    });
+
+    await composer.resolveSamples();
+    const arrangement = composer.compose();
+
+    const mixer = new Mixer({
+      sampleRate: arrangement.sampleRate,
+      genre: piece.genre,
+      trackEffects: resolveTrackEffects(piece.genre, {}),
+    });
+    const audio = mixer.render(arrangement);
+
+    const filename = `${piece.genre}_${piece.key}_${piece.bpm}bpm`;
+
+    // Export WAV
+    const mixPath = join(SHOWCASE_DIR, `${filename}.wav`);
+    const result = await mixer.exportWav(audio, mixPath);
+
+    // Export stems
+    const stemsDir = join(SHOWCASE_DIR, `${filename}_stems`);
+    const stems = await mixer.exportStems(arrangement, stemsDir);
+
+    // DAW projects
+    const dawOpts = {
+      stems,
+      bpm: piece.bpm,
+      sampleRate: SAMPLE_RATE,
+      duration: result.duration,
+      key: piece.key,
+      genre: piece.genre,
+    };
+
+    await generateReaperProject({ ...dawOpts, projectPath: join(SHOWCASE_DIR, `${filename}.rpp`) });
+    await generateAbletonProject({ ...dawOpts, projectPath: join(SHOWCASE_DIR, `${filename}.als`) });
+
+    results.push({ ...piece, duration: result.duration, filename });
+  }
+
+  // Step 3: Generate showcase README
+  const readmeLines = [
+    '# AI Music Engine - Showcase',
+    '',
+    'Auto-generated compositions demonstrating genre-aware effects and synthesis.',
+    '',
+    '| Genre | Key | BPM | Duration | Files |',
+    '|-------|-----|-----|----------|-------|',
+  ];
+
+  for (const r of results) {
+    readmeLines.push(
+      `| ${r.genre} | ${r.key} | ${r.bpm} | ${r.duration}s | ${r.filename}.wav, .rpp, .als |`
+    );
+  }
+
+  readmeLines.push('', 'Generated with `npm run demo:showcase`', '');
+
+  const { writeFile: writeF } = await import('fs/promises');
+  await writeF(join(SHOWCASE_DIR, 'README.md'), readmeLines.join('\n'));
+
+  console.log(`\nShowcase generated: ${SHOWCASE_DIR}`);
+  console.log(`${results.length} compositions with WAV + stems + DAW projects`);
+}
+
+// ─── Pack Create Command ──────────────────────────────────────
+
+async function packCreate(sourceDir) {
+  if (!sourceDir) {
+    console.error('Usage: node src/index.js pack-create <directory>');
+    process.exit(1);
+  }
+
+  console.log(`\n=== Pack Create: ${sourceDir} ===\n`);
+
+  const { readdir: readdirPack, stat: statPack, readFile: readFilePack, writeFile: writeFilePack } = await import('fs/promises');
+  const { decodeWav } = await import('./utils/wav-reader.js');
+  const { extractFeatures } = await import('./analysis/audio-features.js');
+  const { detectKey } = await import('./analysis/key-detector.js');
+  const { detectBpm } = await import('./analysis/bpm-detector.js');
+  const { parseFilename } = await import('./import/filename-parser.js');
+
+  const entries = [];
+  let errors = 0;
+
+  // Recursive scan
+  async function scanDir(dir) {
+    const items = await readdirPack(dir);
+    for (const item of items) {
+      const fullPath = join(dir, item);
+      const s = await statPack(fullPath);
+      if (s.isDirectory()) {
+        await scanDir(fullPath);
+      } else if (item.toLowerCase().endsWith('.wav')) {
+        try {
+          const buffer = await readFilePack(fullPath);
+          const { samples, sampleRate } = decodeWav(buffer);
+
+          // Extract features
+          const features = extractFeatures(samples, sampleRate);
+
+          // Detect key and BPM
+          let key = null;
+          let bpm = null;
+          try { key = detectKey(samples, sampleRate)?.key || null; } catch { /* ignore */ }
+          try {
+            const bpmResult = detectBpm(samples, sampleRate);
+            bpm = bpmResult?.bpm || null;
+          } catch { /* ignore */ }
+
+          // Parse filename for metadata hints
+          const parsed = parseFilename(fullPath);
+
+          entries.push({
+            path: fullPath,
+            name: item.replace('.wav', ''),
+            type: parsed.type || features.classification || 'unknown',
+            key: parsed.key || key,
+            bpm: parsed.bpm || bpm,
+            tags: parsed.tags || [],
+            duration: samples.length / sampleRate,
+            features: {
+              rms: features.rms,
+              peak: features.peak,
+              spectralCentroid: features.spectralCentroid,
+              zeroCrossingRate: features.zeroCrossingRate,
+            },
+          });
+
+          if (entries.length % 20 === 0) {
+            console.log(`  Processed ${entries.length} files...`);
+          }
+        } catch (err) {
+          console.warn(`  Error: ${item}: ${err.message}`);
+          errors++;
+        }
+      }
+    }
+  }
+
+  await scanDir(sourceDir);
+
+  // Write catalog
+  const catalogPath = join(sourceDir, 'pack-catalog.json');
+  await writeFilePack(catalogPath, JSON.stringify({
+    name: basename(sourceDir),
+    created: new Date().toISOString(),
+    totalSamples: entries.length,
+    entries,
+  }, null, 2));
+
+  console.log(`\nDone: ${entries.length} samples cataloged, ${errors} errors`);
+  console.log(`Catalog: ${catalogPath}`);
+}
+
 // ─── CLI Router ───────────────────────────────────────────────
 
 const command = process.argv[2] || 'demo';
@@ -438,6 +633,12 @@ switch (command) {
   case 'reanalyze':
     reanalyze().catch(console.error);
     break;
+  case 'demo:showcase':
+    demoShowcase().catch(console.error);
+    break;
+  case 'pack-create':
+    packCreate(process.argv[3]).catch(console.error);
+    break;
   case 'ui': {
     const { startServer } = await import('./web/server.js');
     const port = process.argv[3] ? parseInt(process.argv[3]) : 3000;
@@ -450,14 +651,17 @@ switch (command) {
     console.log('  npm run compose           Compose a song');
     console.log('  npm run catalog           Show catalog contents');
     console.log('  npm run demo              Full demo pipeline');
+    console.log('  npm run demo:showcase     Generate 6 genre showcase compositions');
     console.log('  npm run import            Import samples from Google Drive');
     console.log('  npm run import:logic      Import Logic Pro Quicksampler samples');
     console.log('  npm run ui               Start web UI');
     console.log('  npm run stem-import      Import and slice stems');
+    console.log('  npm run pack-create      Create pack-catalog.json from WAV directory');
     console.log('  node src/index.js reanalyze  Re-extract audio features for all catalog entries');
     console.log('');
     console.log('  node src/index.js compose [key] [bpm] [genre]');
     console.log('  node src/index.js import [directory]');
     console.log('  node src/index.js stem-import <directory>');
+    console.log('  node src/index.js pack-create <directory>');
     console.log('  Example: node src/index.js compose C 120 lofi');
 }

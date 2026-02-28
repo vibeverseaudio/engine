@@ -178,6 +178,36 @@ describe('Mixer with effects', () => {
     assert.equal(header.toString('ascii'), 'RIFF');
   });
 
+  // Genre preset effects
+  it('genre preset alters output vs baseline', () => {
+    const baseline = new Mixer({ sampleRate: SAMPLE_RATE }).render(makeArrangement());
+    const withGenre = new Mixer({ sampleRate: SAMPLE_RATE, genre: 'lofi' }).render(makeArrangement());
+    assert.ok(stereoMaxDiff(baseline, withGenre) > 0.001, 'genre preset should alter output');
+  });
+
+  it('user trackEffects override genre preset', () => {
+    const genreOnly = new Mixer({ sampleRate: SAMPLE_RATE, genre: 'edm' }).render(makeArrangement());
+    const withOverride = new Mixer({
+      sampleRate: SAMPLE_RATE,
+      genre: 'edm',
+      trackEffects: { bass: { saturation: { enabled: true, drive: 8, mix: 1.0 } } },
+    }).render(makeArrangement());
+    assert.ok(stereoMaxDiff(genreOnly, withOverride) > 0.001, 'user override should change output');
+  });
+
+  it('limiter prevents clipping on hot signal', () => {
+    const arr = makeArrangement();
+    // Boost all track volumes to create hot signal
+    const mixer = new Mixer({ sampleRate: SAMPLE_RATE, masterGain: 1.5 });
+    const audio = mixer.render(arr);
+    // After master bus (which includes limiter), peak should be <= 0.95 (final normalize target)
+    let pk = 0;
+    for (let i = 0; i < audio.left.length; i++) {
+      pk = Math.max(pk, Math.abs(audio.left[i]), Math.abs(audio.right[i]));
+    }
+    assert.ok(pk <= 0.96, `peak ${pk} should be within safe range after limiting`);
+  });
+
   it('exportStems creates one WAV per track', async () => {
     const mixer = new Mixer({ sampleRate: SAMPLE_RATE });
     const arrangement = makeArrangement();

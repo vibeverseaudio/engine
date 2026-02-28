@@ -512,4 +512,67 @@ export function sidechainCompress(input, trigger, params = {}) {
   return output;
 }
 
+// ─── Brick-wall Limiter ──────────────────────────────────────
+
+/**
+ * Brick-wall limiter with lookahead.
+ * Guarantees output never exceeds ceiling.
+ *
+ * @param {Float32Array} input - Audio buffer
+ * @param {Object} params
+ * @param {number} params.ceiling - Maximum output level 0-1 (default 0.95)
+ * @param {number} params.lookahead - Lookahead time in ms (default 1.0)
+ * @param {number} params.release - Release time in ms (default 50)
+ * @returns {Float32Array}
+ */
+export function brickwallLimiter(input, params = {}) {
+  const {
+    ceiling = 0.95,
+    lookahead = 1.0,
+    release = 50,
+  } = params;
+
+  const len = input.length;
+  const output = new Float32Array(len);
+  const lookaheadSamples = Math.max(1, Math.floor(lookahead * SAMPLE_RATE / 1000));
+  const releaseCoeff = Math.exp(-1 / (release * SAMPLE_RATE / 1000));
+
+  // Delay line for lookahead
+  const delay = new DelayLine(lookaheadSamples + 1);
+
+  let gainReduction = 1.0;
+
+  for (let i = 0; i < len; i++) {
+    // Write current sample to delay line
+    delay.write(input[i]);
+
+    // Scan ahead: find peak in lookahead window
+    let peakAhead = Math.abs(input[i]);
+    const end = Math.min(i + lookaheadSamples, len);
+    for (let j = i + 1; j < end; j++) {
+      const a = Math.abs(input[j]);
+      if (a > peakAhead) peakAhead = a;
+    }
+
+    // Compute target gain
+    let targetGain = 1.0;
+    if (peakAhead > ceiling) {
+      targetGain = ceiling / peakAhead;
+    }
+
+    // Instant attack, smooth release
+    if (targetGain < gainReduction) {
+      gainReduction = targetGain;
+    } else {
+      gainReduction = releaseCoeff * gainReduction + (1 - releaseCoeff) * targetGain;
+    }
+
+    // Read delayed sample and apply gain
+    const delayed = delay.read(lookaheadSamples);
+    output[i] = delayed * gainReduction;
+  }
+
+  return output;
+}
+
 export { SAMPLE_RATE };

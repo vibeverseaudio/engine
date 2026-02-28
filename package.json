@@ -13,6 +13,8 @@
     "import": "node src/index.js import",
     "import:logic": "node src/index.js import-logic",
     "stem-import": "node src/index.js stem-import",
+    "demo:showcase": "node src/index.js demo:showcase",
+    "pack-create": "node src/index.js pack-create",
     "lint": "eslint src/ test/",
     "lint:fix": "eslint src/ test/ --fix",
     "test": "node --test 'test/*.test.js'",

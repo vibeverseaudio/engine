@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { saturation, chorus, bitcrusher, sidechainCompress, SAMPLE_RATE } from '../src/effects.js';
+import { saturation, chorus, bitcrusher, sidechainCompress, brickwallLimiter, SAMPLE_RATE } from '../src/effects.js';
 
 /** Generate a sine wave for testing. */
 function sine(freq, duration, sampleRate = SAMPLE_RATE) {
@@ -217,5 +217,53 @@ describe('sidechainCompress', () => {
     const rmsLo = rms(lo.subarray(0, SAMPLE_RATE * 0.02));
     const rmsHi = rms(hi.subarray(0, SAMPLE_RATE * 0.02));
     assert.ok(rmsHi < rmsLo, 'higher amount should duck more');
+  });
+});
+
+// ─── brickwallLimiter ───────────────────────────────────────────────────────
+
+describe('brickwallLimiter', () => {
+  const sig = sine(440, 0.5);
+
+  it('returns same-length output', () => {
+    const out = brickwallLimiter(sig, { ceiling: 0.95 });
+    assert.equal(out.length, sig.length);
+  });
+
+  it('enforces ceiling on hot signal', () => {
+    const hot = new Float32Array(sig.length);
+    for (let i = 0; i < sig.length; i++) hot[i] = sig[i] * 3; // way over ceiling
+    const out = brickwallLimiter(hot, { ceiling: 0.8 });
+    assert.ok(peak(out) <= 0.81, `peak ${peak(out)} should be at or below ceiling 0.8`);
+  });
+
+  it('passes through signal below ceiling without gain reduction', () => {
+    const quiet = new Float32Array(sig.length);
+    for (let i = 0; i < sig.length; i++) quiet[i] = sig[i] * 0.3; // well under any ceiling
+    const out = brickwallLimiter(quiet, { ceiling: 0.95 });
+    // Lookahead introduces a small delay, so compare RMS instead of sample-by-sample
+    const inRms = rms(quiet);
+    const outRms = rms(out);
+    const rmsRatio = outRms / inRms;
+    assert.ok(rmsRatio > 0.95 && rmsRatio < 1.05,
+      `RMS ratio ${rmsRatio} should be near 1.0 for signal below ceiling`);
+    // Peak should not exceed input peak
+    assert.ok(peak(out) <= peak(quiet) + 0.001,
+      'output peak should not exceed input peak');
+  });
+
+  it('reduces RMS on hot signal', () => {
+    const hot = new Float32Array(sig.length);
+    for (let i = 0; i < sig.length; i++) hot[i] = sig[i] * 2;
+    const out = brickwallLimiter(hot, { ceiling: 0.9 });
+    assert.ok(rms(out) < rms(hot), 'limited RMS should be lower than input');
+  });
+
+  it('different ceilings produce different limiting', () => {
+    const hot = new Float32Array(sig.length);
+    for (let i = 0; i < sig.length; i++) hot[i] = sig[i] * 2;
+    const hi = brickwallLimiter(hot, { ceiling: 0.95 });
+    const lo = brickwallLimiter(hot, { ceiling: 0.5 });
+    assert.ok(peak(lo) < peak(hi), 'lower ceiling should produce lower peak');
   });
 });

@@ -3,5 +3,6 @@ samples/*/
 samples/catalog.json
 output/
 kits/
+showcase/
 node_modules/
 test-results/

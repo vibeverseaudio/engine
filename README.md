@@ -44,7 +44,9 @@ node src/index.js generate              # Generate sample library (synth drums, 
 node src/index.js compose [key] [bpm] [genre]  # Compose a song
 node src/index.js catalog               # Show catalog summary
 node src/index.js demo                  # Full pipeline demo
+node src/index.js demo:showcase         # Generate 6 genre showcase compositions
 node src/index.js ui [port]             # Start web UI (default port 3000)
+node src/index.js pack-create <dir>     # Create pack-catalog.json from WAV directory
 ```
 
 Or via npm scripts:
@@ -54,7 +56,9 @@ npm run generate
 npm run compose
 npm run catalog
 npm run demo
+npm run demo:showcase
 npm run ui
+npm run pack-create
 ```
 
 ### Compose examples
@@ -341,3 +345,60 @@ node_modules/
 ```
 
 Run `npm run generate` after cloning to rebuild the sample library, then `npm run compose` to create compositions.
+
+## Audio Examples
+
+Generate a showcase of 6 genre compositions with full genre-aware effects:
+
+```bash
+npm run demo:showcase
+```
+
+This produces `showcase/` with WAV mixes, stems, and DAW project files (.rpp, .als) for lofi, edm, hiphop, pop, trap, and jazz.
+
+## Genre-Aware Effects
+
+Each genre applies per-track effect presets automatically. The mixer merges genre defaults with any user overrides.
+
+| Genre  | Highlights |
+|--------|------------|
+| lofi   | Bitcrushed hihats/melody, chorus on chords, saturated bass/snare |
+| edm    | Compressed kick/bass, sidechain on bass/chords/pad/arp, delay on melody/arp |
+| hiphop | Heavy low-end EQ, compressed kick/snare, saturated bass |
+| pop    | Chorus on chords, balanced reverb/delay on melody, compressed bass |
+| trap   | Compressed kick, saturated bass with sidechain, bitcrushed arp |
+| rock   | Saturation on bass/chords/melody, compressed drums |
+| house  | Sidechain on bass/chords/pad/arp, compressed kick/bass |
+| dnb    | Heavy sidechain, saturated bass, compressed drums |
+| jazz   | Chorus on chords/pad, generous reverb, natural EQ |
+
+## Contributing Sample Packs
+
+Create a `pack-catalog.json` for any directory of WAV files:
+
+```bash
+npm run pack-create -- /path/to/samples
+```
+
+### Directory Structure
+
+```
+my-sample-pack/
+├── kicks/
+│   ├── kick_punchy.wav
+│   └── kick_deep.wav
+├── snares/
+│   └── snare_crack.wav
+├── bass/
+│   └── bass_sub_C.wav
+└── synths/
+    └── synth_saw_A.wav
+```
+
+### Naming Conventions
+
+Include metadata in filenames for automatic detection:
+- **Key**: `bass_sub_C.wav`, `pad_Am.wav`
+- **BPM**: `loop_120bpm.wav`, `beat_140.wav`
+- **Type**: Directory name or prefix (`kicks/`, `kick_`, `snare_`, `bass_`, `synth_`, `pad_`)
+- **Tags**: Additional words become tags (`kick_punchy_tight.wav` → tags: punchy, tight)

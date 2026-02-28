@@ -17,6 +17,8 @@ npm run ui          # Start web UI on http://localhost:3000
 npm run import      # Import samples from Google Drive (default path)
 npm run import:logic # Import Logic Pro Quicksampler samples
 npm run stem-import # Import and slice stems (requires directory arg)
+npm run demo:showcase # Generate 6 genre showcase compositions to showcase/
+npm run pack-create # Create pack-catalog.json from WAV directory
 npm run lint        # ESLint on src/ and test/
 npm run lint:fix    # ESLint with auto-fix
 npm test            # Run all tests (node:test runner)
@@ -26,6 +28,7 @@ npm run test:e2e    # Run Playwright E2E tests against web UI
 
 Custom import path: `node src/index.js import /path/to/samples`
 Stem import: `node src/index.js stem-import /path/to/stems`
+Pack create: `node src/index.js pack-create /path/to/wavs`
 
 ## Architecture
 
@@ -42,7 +45,8 @@ Composer (composer.js) — arranges full songs: song structures, drum patterns, 
   │   uses: MarkovMelody (composition/markov-melody.js) — Markov chain melody generation with style matrices
   │   uses: Humanize (composition/humanize.js) — velocity/swing/timing/ghost notes per genre preset
   ↓
-Mixer (mixer.js) — stereo rendering with per-track gain/pan, normalization, soft clipping; exports WAV + stems
+Mixer (mixer.js) — stereo rendering with per-track gain/pan, genre-aware effects, brick-wall limiter; exports WAV + stems
+  │   uses: GenrePresets (genre-presets.js) — per-track effect maps for 9 genres (lofi, edm, hiphop, pop, trap, rock, house, dnb, jazz)
   ↓
 Exporters (exporters/reaper-project.js, exporters/ableton-project.js) — DAW project files referencing stems
 ```
@@ -79,6 +83,7 @@ Exporters (exporters/reaper-project.js, exporters/ableton-project.js) — DAW pr
 - `chorus` — Modulated delay with LFO
 - `bitcrusher` — Bit depth and sample rate reduction
 - `sidechainCompress` — Envelope follower ducking
+- `brickwallLimiter` — Lookahead brick-wall limiter (ceiling enforcement)
 
 **Sample Similarity** (`analysis/sample-similarity.js`):
 - Feature vector extraction (26 dimensions: MFCCs, spectral, amplitude, envelope, BPM, key)
@@ -95,7 +100,7 @@ Exporters (exporters/reaper-project.js, exporters/ableton-project.js) — DAW pr
 - `checkAiServer`, `generateAiSample`, `generateAndCatalog`
 
 **Web layer** (`web/server.js` + `web/public/index.html`):
-- Zero-dependency HTTP server with REST API (`/api/catalog`, `/api/compose`, `/api/output`, `/api/audio/:file`, `/api/stem-import`, `/api/arrangements`, `/api/kits`, `/api/remix`, `/api/ai-status`, `/api/ai-generate`, `/api/output/:id` DELETE/PATCH)
+- Zero-dependency HTTP server with REST API (`/api/catalog`, `/api/compose`, `/api/output`, `/api/audio/:file`, `/api/stem-import`, `/api/arrangements`, `/api/kits`, `/api/remix`, `/api/ai-status`, `/api/ai-generate`, `/api/genre-presets`, `/api/output/:id` DELETE/PATCH)
 - Single-file browser UI with Compose, Samples, and Stems tabs (waveform visualization, playback, stem controls, kit management, effects grid, AI sample generator panel)
 
 ## Key Conventions
@@ -108,7 +113,7 @@ Exporters (exporters/reaper-project.js, exporters/ableton-project.js) — DAW pr
 
 ## Testing
 
-- **151 total tests**: 69 unit + 82 integration/E2E
+- **170 total tests**: 78 unit + 82 integration/E2E + 10 new (genre-presets, limiter, mixer)
 - **Integration tests** (`test/*.test.js`): `node:test` + `assert/strict`, no mock libraries
   - `effects.test.js` — saturation, chorus, bitcrusher, sidechain (18 tests)
   - `ai-bridge.test.js` — server availability check (3 tests)

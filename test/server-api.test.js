@@ -146,6 +146,20 @@ describe('Server API', () => {
     });
   });
 
+  // ─── Genre Presets ───────────────────────────────────────────────
+
+  describe('Genre Presets', () => {
+    it('GET /api/genre-presets returns genres and presets', async () => {
+      const res = await request('GET', '/api/genre-presets');
+      assert.equal(res.status, 200);
+      assert.ok(Array.isArray(res.json.genres), 'should return genres array');
+      assert.ok(res.json.genres.length >= 9, 'should have at least 9 genres');
+      assert.ok(res.json.presets, 'should return presets object');
+      assert.ok(res.json.presets.lofi, 'should have lofi preset');
+      assert.ok(res.json.presets.edm, 'should have edm preset');
+    });
+  });
+
   // ─── CORS ─────────────────────────────────────────────────────
 
   describe('CORS', () => {

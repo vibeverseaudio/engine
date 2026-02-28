@@ -2,12 +2,14 @@
  * Markov Chain Melody Generator
  *
  * Uses transition probability matrices to generate melodies that
- * feel natural and musical. Supports multiple styles by training
- * on different seed patterns.
+ * feel natural and musical. Supports multiple styles.
  *
  * Features:
- * - First-order and second-order Markov chains
+ * - 2nd-order Markov chains (bigram context: last two intervals)
+ * - 1st-order fallback when bigram not found
  * - Scale-aware generation (constrains to valid notes)
+ * - Chord-aware melody (bias toward chord tones on strong beats)
+ * - Phrase boundaries with breathing room
  * - Rhythm pattern generation with Markov chains
  * - Motif development (repeat/vary themes)
  * - Contour shaping (controls overall melodic direction)
@@ -16,12 +18,10 @@
 import { getScale } from '../utils/music-theory.js';
 
 /**
- * Pre-built transition matrices for different musical styles.
- * Keys are scale degree intervals, values are probability distributions
- * for the next interval. Intervals are relative to current position in scale.
+ * 1st-order transition matrices (fallback).
+ * Keys are scale degree intervals, values are probability distributions.
  */
 const STYLE_MATRICES = {
-  // Pop: mostly stepwise, occasional thirds, rare larger leaps
   pop: {
     '-4': { '-2': 0.1, '-1': 0.3, '0': 0.1, '1': 0.3, '2': 0.2 },
     '-3': { '-2': 0.1, '-1': 0.4, '0': 0.1, '1': 0.3, '2': 0.1 },
@@ -34,7 +34,6 @@ const STYLE_MATRICES = {
     '4':  { '-3': 0.15, '-2': 0.3, '-1': 0.3, '0': 0.1, '1': 0.1, '2': 0.05 },
   },
 
-  // Lofi: smooth, lots of small intervals, chromatic feel
   lofi: {
     '-3': { '-1': 0.4, '0': 0.2, '1': 0.3, '2': 0.1 },
     '-2': { '-1': 0.35, '0': 0.2, '1': 0.3, '2': 0.15 },
@@ -45,7 +44,6 @@ const STYLE_MATRICES = {
     '3':  { '-2': 0.3, '-1': 0.35, '0': 0.15, '1': 0.15, '2': 0.05 },
   },
 
-  // EDM: bigger intervals, arpeggiated feel, more jumps
   edm: {
     '-4': { '-2': 0.1, '0': 0.1, '2': 0.3, '3': 0.3, '4': 0.2 },
     '-3': { '-2': 0.1, '0': 0.15, '2': 0.25, '3': 0.3, '4': 0.2 },
@@ -58,7 +56,6 @@ const STYLE_MATRICES = {
     '4':  { '-4': 0.2, '-3': 0.3, '-2': 0.25, '-1': 0.15, '0': 0.1 },
   },
 
-  // Hip-hop: pentatonic-feeling, rhythmic focus, some large jumps
   hiphop: {
     '-4': { '-1': 0.2, '1': 0.3, '2': 0.3, '4': 0.2 },
     '-2': { '-2': 0.1, '-1': 0.2, '0': 0.15, '1': 0.25, '2': 0.2, '3': 0.1 },
@@ -71,9 +68,78 @@ const STYLE_MATRICES = {
 };
 
 /**
+ * 2nd-order Markov matrices.
+ * Keyed by "prevInterval,currentInterval" → next interval distribution.
+ * Encodes musical intuition: two steps in same direction → prefer direction change.
+ */
+const SECOND_ORDER_MATRICES = {
+  pop: {
+    // Two ascending steps → strongly prefer descent or rest
+    '1,1':   { '-2': 0.25, '-1': 0.35, '0': 0.15, '1': 0.15, '2': 0.1 },
+    '1,2':   { '-3': 0.15, '-2': 0.3, '-1': 0.3, '0': 0.15, '1': 0.1 },
+    '2,1':   { '-2': 0.2, '-1': 0.35, '0': 0.2, '1': 0.15, '2': 0.1 },
+    '2,2':   { '-3': 0.2, '-2': 0.35, '-1': 0.25, '0': 0.15, '1': 0.05 },
+    // Two descending steps → prefer ascent
+    '-1,-1': { '-2': 0.1, '-1': 0.15, '0': 0.15, '1': 0.35, '2': 0.25 },
+    '-1,-2': { '-1': 0.1, '0': 0.15, '1': 0.3, '2': 0.3, '3': 0.15 },
+    '-2,-1': { '-1': 0.1, '0': 0.2, '1': 0.35, '2': 0.2, '3': 0.15 },
+    '-2,-2': { '-1': 0.05, '0': 0.15, '1': 0.25, '2': 0.35, '3': 0.2 },
+    // Step then leap → resolve back
+    '1,3':   { '-3': 0.2, '-2': 0.35, '-1': 0.25, '0': 0.15, '1': 0.05 },
+    '-1,-3': { '1': 0.25, '2': 0.35, '3': 0.2, '0': 0.15, '-1': 0.05 },
+    // Leap then step → continue or settle
+    '3,1':   { '-2': 0.2, '-1': 0.3, '0': 0.2, '1': 0.2, '2': 0.1 },
+    '-3,-1': { '-1': 0.1, '0': 0.2, '1': 0.3, '2': 0.2, '3': 0.2 },
+    // Repeated note → move somewhere
+    '0,0':   { '-2': 0.15, '-1': 0.25, '1': 0.35, '2': 0.2, '3': 0.05 },
+    '0,1':   { '-2': 0.1, '-1': 0.2, '0': 0.15, '1': 0.3, '2': 0.2, '3': 0.05 },
+    '0,-1':  { '-3': 0.05, '-2': 0.2, '-1': 0.3, '0': 0.15, '1': 0.2, '2': 0.1 },
+    // Direction change (V-shape / peak)
+    '1,-1':  { '-2': 0.15, '-1': 0.2, '0': 0.2, '1': 0.25, '2': 0.15, '3': 0.05 },
+    '-1,1':  { '-3': 0.05, '-2': 0.15, '-1': 0.25, '0': 0.2, '1': 0.2, '2': 0.15 },
+    '2,-1':  { '-2': 0.15, '-1': 0.25, '0': 0.2, '1': 0.2, '2': 0.15, '3': 0.05 },
+    '-2,1':  { '-3': 0.05, '-2': 0.15, '-1': 0.2, '0': 0.2, '1': 0.25, '2': 0.15 },
+  },
+
+  lofi: {
+    '1,1':   { '-2': 0.2, '-1': 0.4, '0': 0.2, '1': 0.15, '2': 0.05 },
+    '-1,-1': { '-2': 0.05, '-1': 0.15, '0': 0.2, '1': 0.4, '2': 0.2 },
+    '0,0':   { '-1': 0.3, '0': 0.1, '1': 0.35, '2': 0.15, '-2': 0.1 },
+    '1,-1':  { '-1': 0.25, '0': 0.25, '1': 0.3, '-2': 0.1, '2': 0.1 },
+    '-1,1':  { '-2': 0.1, '-1': 0.3, '0': 0.25, '1': 0.25, '2': 0.1 },
+    '1,2':   { '-2': 0.25, '-1': 0.35, '0': 0.2, '1': 0.15, '2': 0.05 },
+    '-1,-2': { '1': 0.35, '2': 0.25, '0': 0.2, '-1': 0.15, '-2': 0.05 },
+    '2,1':   { '-2': 0.2, '-1': 0.35, '0': 0.25, '1': 0.15, '2': 0.05 },
+    '-2,-1': { '1': 0.35, '2': 0.2, '0': 0.25, '-1': 0.15, '-2': 0.05 },
+  },
+
+  edm: {
+    '2,2':   { '-4': 0.15, '-3': 0.25, '-2': 0.3, '0': 0.15, '2': 0.15 },
+    '-2,-2': { '2': 0.3, '3': 0.25, '4': 0.15, '0': 0.15, '-2': 0.15 },
+    '1,2':   { '-3': 0.15, '-2': 0.25, '0': 0.1, '2': 0.25, '3': 0.25 },
+    '-1,-2': { '2': 0.25, '3': 0.25, '0': 0.1, '-2': 0.25, '-3': 0.15 },
+    '3,1':   { '-3': 0.2, '-2': 0.25, '-1': 0.2, '0': 0.15, '2': 0.2 },
+    '-3,-1': { '2': 0.25, '3': 0.2, '1': 0.2, '0': 0.15, '-2': 0.2 },
+    '0,0':   { '-3': 0.1, '-2': 0.15, '2': 0.3, '3': 0.25, '4': 0.2 },
+    '2,-2':  { '-2': 0.15, '0': 0.15, '2': 0.3, '3': 0.25, '4': 0.15 },
+    '-2,2':  { '-4': 0.15, '-3': 0.25, '-2': 0.3, '0': 0.15, '2': 0.15 },
+  },
+
+  hiphop: {
+    '1,1':   { '-2': 0.2, '-1': 0.3, '0': 0.2, '1': 0.2, '2': 0.1 },
+    '-1,-1': { '-2': 0.1, '-1': 0.2, '0': 0.2, '1': 0.3, '2': 0.2 },
+    '2,1':   { '-2': 0.25, '-1': 0.3, '0': 0.2, '1': 0.15, '2': 0.1 },
+    '-2,-1': { '1': 0.3, '2': 0.25, '0': 0.2, '-1': 0.15, '-2': 0.1 },
+    '0,0':   { '-2': 0.15, '-1': 0.2, '1': 0.3, '2': 0.25, '4': 0.1 },
+    '1,-1':  { '-2': 0.15, '-1': 0.2, '0': 0.2, '1': 0.25, '2': 0.2 },
+    '-1,1':  { '-2': 0.2, '-1': 0.25, '0': 0.2, '1': 0.2, '2': 0.15 },
+    '2,-2':  { '-1': 0.2, '0': 0.2, '1': 0.25, '2': 0.2, '-2': 0.15 },
+    '-2,2':  { '-2': 0.15, '-1': 0.2, '0': 0.2, '1': 0.25, '2': 0.2 },
+  },
+};
+
+/**
  * Rhythm pattern Markov chains.
- * States: 'hit', 'rest', 'tie' (sustain previous note).
- * Values represent probability of transitioning to [hit, rest, tie].
  */
 const RHYTHM_MATRICES = {
   flowing: {
@@ -117,7 +183,23 @@ function sampleDistribution(distribution) {
 }
 
 /**
- * Markov melody generator.
+ * Extract just the note name (no octave) from a full note string like "C#5".
+ */
+function noteNameOnly(note) {
+  const match = note.match(/^([A-G][#b]?)/);
+  return match ? match[1] : note;
+}
+
+/**
+ * Check if a note is a chord tone.
+ */
+function isChordTone(noteName, chordNotes) {
+  const name = noteNameOnly(noteName);
+  return chordNotes.some(cn => noteNameOnly(cn) === name);
+}
+
+/**
+ * Markov melody generator with 2nd-order chains and chord awareness.
  */
 export class MarkovMelody {
   /**
@@ -145,16 +227,20 @@ export class MarkovMelody {
     }
 
     this.matrix = STYLE_MATRICES[this.style] || STYLE_MATRICES.pop;
+    this.matrix2 = SECOND_ORDER_MATRICES[this.style] || SECOND_ORDER_MATRICES.pop;
   }
 
   /**
-   * Generate a sequence of scale degree indices using Markov chain.
+   * Generate a sequence of scale degree indices using 2nd-order Markov chain.
+   * Falls back to 1st-order when bigram context not found.
    *
    * @param {number} length - Number of steps to generate
    * @param {Object} opts
    * @param {number} opts.startDegree - Starting scale degree index
-   * @param {string} opts.contour - Melodic contour: 'arch', 'descending', 'ascending', 'flat'
+   * @param {string} opts.contour - Melodic contour
    * @param {boolean} opts.resolveToRoot - Whether to end on root note
+   * @param {Array} opts.chords - Chord progression for chord-aware bias
+   * @param {number} opts.stepsPerChord - Steps per chord change
    * @returns {number[]} Array of scale degree indices
    */
   generatePitchSequence(length, opts = {}) {
@@ -162,18 +248,35 @@ export class MarkovMelody {
       startDegree = Math.floor(this.scaleNotes.length / 2),
       contour = 'arch',
       resolveToRoot = true,
+      chords = null,
+      stepsPerChord = 16,
     } = opts;
 
     const sequence = [startDegree];
     let currentDegree = startDegree;
+    let prevInterval = '0';
     let lastInterval = '0';
 
     for (let i = 1; i < length; i++) {
-      // Get transition probabilities
-      const transitions = this.matrix[lastInterval] || this.matrix['0'];
+      // Try 2nd-order lookup first
+      const bigramKey = `${prevInterval},${lastInterval}`;
+      let transitions = this.matrix2[bigramKey];
+
+      // Fallback to 1st-order
+      if (!transitions) {
+        transitions = this.matrix[lastInterval] || this.matrix['0'];
+      }
 
       // Apply contour bias
-      const biased = this.applyContourBias(transitions, i, length, contour, currentDegree);
+      let biased = this.applyContourBias(transitions, i, length, contour, currentDegree);
+
+      // Apply chord-tone bias on strong beats
+      if (chords && chords.length > 0) {
+        biased = this.applyChordBias(biased, i, currentDegree, chords, stepsPerChord);
+      }
+
+      // Apply phrase boundary bias
+      biased = this.applyPhraseBias(biased, i, length);
 
       // Sample next interval
       const interval = parseInt(sampleDistribution(biased));
@@ -184,7 +287,6 @@ export class MarkovMelody {
 
       // Resolve to root on last note if requested
       if (resolveToRoot && i === length - 1) {
-        // Find nearest root note
         const rootIdx = this.scaleNotes.findIndex(n => n.startsWith(this.key) && n !== this.key);
         if (rootIdx >= 0) {
           nextDegree = rootIdx;
@@ -192,11 +294,79 @@ export class MarkovMelody {
       }
 
       sequence.push(nextDegree);
+      prevInterval = lastInterval;
       lastInterval = String(nextDegree - currentDegree);
       currentDegree = nextDegree;
     }
 
     return sequence;
+  }
+
+  /**
+   * Apply chord-tone bias: on strong beats (1, 3), bias toward chord tones.
+   * On weak beats, allow passing tones.
+   */
+  applyChordBias(transitions, stepIndex, currentDegree, chords, stepsPerChord) {
+    const beatPosition = stepIndex % 16;
+    const isStrongBeat = (beatPosition % 4 === 0);
+    if (!isStrongBeat) return transitions;
+
+    const chordIdx = Math.floor(stepIndex / stepsPerChord) % chords.length;
+    const chord = chords[chordIdx];
+    if (!chord || !chord.notes) return transitions;
+
+    const biased = { ...transitions };
+    const chordToneBias = 2.0; // Boost chord tones on strong beats
+
+    for (const [interval, prob] of Object.entries(biased)) {
+      const targetDegree = currentDegree + parseInt(interval);
+      if (targetDegree >= 0 && targetDegree < this.scaleNotes.length) {
+        const targetNote = this.scaleNotes[targetDegree];
+        if (isChordTone(targetNote, chord.notes)) {
+          biased[interval] = prob * chordToneBias;
+        }
+      }
+    }
+
+    return biased;
+  }
+
+  /**
+   * Apply phrase boundary behavior: at 2-bar or 4-bar boundaries,
+   * bias toward resting (small intervals) and resolution.
+   */
+  applyPhraseBias(transitions, stepIndex, _totalLength) {
+    const barPosition = stepIndex % 32; // 2-bar phrase
+    const fourBarPosition = stepIndex % 64; // 4-bar phrase
+
+    // Near end of 2-bar phrase: bias toward small intervals (settling)
+    if (barPosition >= 28 && barPosition <= 31) {
+      const biased = { ...transitions };
+      for (const [interval, prob] of Object.entries(biased)) {
+        const absInt = Math.abs(parseInt(interval));
+        // Prefer small intervals near phrase end
+        if (absInt <= 1) {
+          biased[interval] = prob * 1.8;
+        } else if (absInt >= 3) {
+          biased[interval] = prob * 0.4;
+        }
+      }
+      return biased;
+    }
+
+    // First step of new 4-bar phrase: allow more freedom (new phrase energy)
+    if (fourBarPosition === 0 && stepIndex > 0) {
+      const biased = { ...transitions };
+      for (const [interval, prob] of Object.entries(biased)) {
+        const absInt = Math.abs(parseInt(interval));
+        if (absInt >= 2) {
+          biased[interval] = prob * 1.3; // Slightly more leaps to start phrases
+        }
+      }
+      return biased;
+    }
+
+    return transitions;
   }
 
   /**
@@ -206,7 +376,7 @@ export class MarkovMelody {
     const progress = position / totalLength;
     const biased = { ...transitions };
     const midpoint = this.scaleNotes.length / 2;
-    const bias = 1.5; // Strength of contour influence
+    const bias = 1.5;
 
     for (const [interval, prob] of Object.entries(biased)) {
       const intVal = parseInt(interval);
@@ -214,7 +384,6 @@ export class MarkovMelody {
 
       switch (contour) {
         case 'arch':
-          // Rise in first half, fall in second half
           if (progress < 0.5) {
             modifier = intVal > 0 ? bias : 1 / bias;
           } else {
@@ -231,7 +400,6 @@ export class MarkovMelody {
           break;
 
         case 'wave': {
-          // Sinusoidal contour
           const target = Math.sin(progress * Math.PI * 2) > 0;
           if (target) {
             modifier = intVal > 0 ? bias : 1 / bias;
@@ -243,7 +411,6 @@ export class MarkovMelody {
 
         case 'flat':
         default:
-          // Gently pull toward center
           if (currentDegree > midpoint + 3 && intVal < 0) modifier = bias;
           if (currentDegree < midpoint - 3 && intVal > 0) modifier = bias;
           break;
@@ -257,25 +424,30 @@ export class MarkovMelody {
 
   /**
    * Generate a rhythm sequence using Markov chain.
-   *
-   * @param {number} steps - Number of 16th-note steps
-   * @param {string} rhythmStyle - 'flowing', 'staccato', 'legato', 'syncopated'
-   * @returns {Array<{type: string, velocity: number}>}
+   * Inserts brief rests at phrase boundaries for breathing room.
    */
   generateRhythmSequence(steps, rhythmStyle = 'flowing') {
     const matrix = RHYTHM_MATRICES[rhythmStyle] || RHYTHM_MATRICES.flowing;
     const sequence = [];
-    let state = 'hit'; // Always start with a hit
+    let state = 'hit';
 
     for (let i = 0; i < steps; i++) {
+      // Phrase boundary rest: 1-2 steps of silence between 2-bar phrases
+      const barPosition = i % 32;
+      if (barPosition >= 31 && i > 0 && i < steps - 1) {
+        sequence.push({ type: 'rest', velocity: 0 });
+        state = 'rest';
+        continue;
+      }
+
       const transitions = matrix[state];
       state = sampleDistribution(transitions);
 
       // Emphasize downbeats
       let velocity = 0.6 + Math.random() * 0.4;
-      if (i % 16 === 0) velocity = Math.min(1.0, velocity + 0.2); // Beat 1
-      else if (i % 4 === 0) velocity = Math.min(1.0, velocity + 0.1); // Quarter notes
-      else if (i % 8 === 0) velocity = Math.min(1.0, velocity + 0.15); // Half notes
+      if (i % 16 === 0) velocity = Math.min(1.0, velocity + 0.2);
+      else if (i % 4 === 0) velocity = Math.min(1.0, velocity + 0.1);
+      else if (i % 8 === 0) velocity = Math.min(1.0, velocity + 0.15);
 
       sequence.push({ type: state, velocity });
     }
@@ -291,19 +463,27 @@ export class MarkovMelody {
    * @param {string} opts.rhythmStyle - Rhythm feel
    * @param {string} opts.contour - Melodic shape
    * @param {boolean} opts.useMotifs - Repeat/vary short phrases
-   * @returns {Array<{note: string|null, velocity: number, duration: number}>}
+   * @param {Array} opts.chords - Chord progression for chord-aware generation
+   * @param {number} opts.stepsPerChord - Steps per chord change
+   * @returns {Array<{note: string|null, velocity: number, stepIndex: number}>}
    */
   generateMelody(bars, opts = {}) {
     const {
       rhythmStyle = 'flowing',
       contour = 'arch',
       useMotifs = true,
+      chords = null,
+      stepsPerChord = 16,
     } = opts;
 
-    const totalSteps = bars * 16; // 16th notes
+    const totalSteps = bars * 16;
 
     // Generate pitch and rhythm sequences
-    const pitchSeq = this.generatePitchSequence(totalSteps, { contour });
+    const pitchSeq = this.generatePitchSequence(totalSteps, {
+      contour,
+      chords,
+      stepsPerChord,
+    });
     const rhythmSeq = this.generateRhythmSequence(totalSteps, rhythmStyle);
 
     // Apply motif development if enabled
@@ -323,15 +503,14 @@ export class MarkovMelody {
           stepIndex: i,
         });
       } else if (rhythm.type === 'tie' && melody.length > 0) {
-        // Extend previous note (handled in rendering)
         melody.push({
-          note: null, // tie - sustain previous
+          note: null,
           velocity: 0,
           stepIndex: i,
         });
       } else {
         melody.push({
-          note: null, // rest
+          note: null,
           velocity: 0,
           stepIndex: i,
         });
@@ -347,29 +526,23 @@ export class MarkovMelody {
   applyMotifs(pitchSeq, bars) {
     if (bars < 2) return;
 
-    // Extract a 4-step motif from bar 1
-    const motifLength = 4 + Math.floor(Math.random() * 5); // 4-8 steps
+    const motifLength = 4 + Math.floor(Math.random() * 5);
     const motif = pitchSeq.slice(0, motifLength);
 
-    // Repeat motif with variations in subsequent bars
     for (let bar = 1; bar < bars; bar++) {
-      if (Math.random() < 0.5) continue; // 50% chance to repeat motif
+      if (Math.random() < 0.5) continue;
 
       const barStart = bar * 16;
       const variation = Math.random();
 
       for (let i = 0; i < motifLength && (barStart + i) < pitchSeq.length; i++) {
         if (variation < 0.3) {
-          // Exact repeat
           pitchSeq[barStart + i] = motif[i];
         } else if (variation < 0.6) {
-          // Transposed up
           pitchSeq[barStart + i] = Math.min(pitchSeq.length - 1, motif[i] + 2);
         } else if (variation < 0.8) {
-          // Transposed down
           pitchSeq[barStart + i] = Math.max(0, motif[i] - 2);
         } else {
-          // Inverted (mirror intervals)
           const center = motif[0];
           pitchSeq[barStart + i] = center - (motif[i] - center);
           pitchSeq[barStart + i] = Math.max(0, Math.min(pitchSeq.length - 1, pitchSeq[barStart + i]));
@@ -379,4 +552,4 @@ export class MarkovMelody {
   }
 }
 
-export { STYLE_MATRICES, RHYTHM_MATRICES, sampleDistribution };
+export { STYLE_MATRICES, SECOND_ORDER_MATRICES, RHYTHM_MATRICES, sampleDistribution };

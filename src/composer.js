@@ -34,6 +34,7 @@ import {
 import { WavWriter } from './utils/wav-writer.js';
 import { MarkovMelody } from './composition/markov-melody.js';
 import { humanizePattern, humanizeVelocity, applySwing } from './composition/humanize.js';
+import { loadSampleAudio, transposeSample, fitToLength, normalizeSample, clearCache } from './sample-loader.js';
 
 // ─── Song Structure Templates ─────────────────────────────────
 
@@ -95,6 +96,9 @@ export class Composer {
     this.catalog = opts.catalog || null;
     this.humanize = opts.humanize !== false; // On by default
     this.useMarkov = opts.useMarkov !== false; // On by default
+    this.sampleSelections = opts.sampleSelections || {};
+    this.useCatalogSamples = opts.useCatalogSamples !== false;
+    this._resolvedSamples = {};
 
     // Derived
     this.beatDuration = 60 / this.bpm;
@@ -113,6 +117,80 @@ export class Composer {
         style: this.genre === 'trap' ? 'hiphop' : (this.genre || 'pop'),
         octave: 5,
       });
+    }
+  }
+
+  /**
+   * Pre-load catalog samples for each track type.
+   * Call before compose(). Resolves user selections or auto-selects from catalog.
+   */
+  async resolveSamples() {
+    if (!this.catalog || !this.useCatalogSamples) return;
+
+    // Only consider imported samples
+    const imported = this.catalog.samples.filter(s => s.source === 'imported');
+    if (imported.length === 0) return;
+
+    // Map track types to compatible sample types
+    const TYPE_ALIASES = {
+      kick:  ['kick', 'drums'],
+      snare: ['snare', 'drums'],
+      hihat: ['hihat', 'drums', 'percussion'],
+      clap:  ['clap', 'drums', 'percussion'],
+      bass:  ['bass'],
+      synth: ['synth', 'keys', 'guitar', 'lead', 'pluck'],
+      pad:   ['pad', 'strings', 'atmosphere', 'ambient', 'chord'],
+    };
+
+    const trackTypes = ['kick', 'snare', 'hihat', 'clap', 'bass', 'synth', 'pad'];
+
+    const loadTasks = trackTypes.map(async (trackType) => {
+      const selectedId = this.sampleSelections[trackType];
+
+      let sample;
+      if (selectedId) {
+        sample = this.catalog.samples.find(s => s.id === selectedId);
+      } else {
+        // Auto-select: find candidates matching type aliases, prefer key/bpm compatibility
+        const aliases = TYPE_ALIASES[trackType] || [trackType];
+        const candidates = imported.filter(s => aliases.includes(s.type));
+        if (candidates.length === 0) return;
+
+        // Score candidates with random base for variety
+        const isDrum = ['kick', 'snare', 'hihat', 'clap'].includes(trackType);
+        const scored = candidates.map(s => {
+          let score = Math.random() * 2; // Random base so equal-scoring samples vary
+          if (s.key && s.key === this.key) score += 10;
+          if (s.bpm && Math.abs(s.bpm - this.bpm) <= 10) score += 5;
+          if (s.bpm && Math.abs(s.bpm - this.bpm) <= 3) score += 3;
+          // Prefer one-shots for drums, loops for melodic
+          if (isDrum) {
+            if (s.tags && s.tags.includes('one-shot')) score += 3;
+          } else {
+            if (s.tags && s.tags.includes('loop')) score += 2;
+          }
+          return { sample: s, score };
+        });
+        scored.sort((a, b) => b.score - a.score);
+        const topN = scored.slice(0, Math.min(10, scored.length));
+        sample = pick(topN).sample;
+      }
+
+      if (sample) {
+        try {
+          const audio = await loadSampleAudio(sample);
+          this._resolvedSamples[trackType] = { sample, audio };
+        } catch (err) {
+          console.warn(`   Warning: Failed to load ${trackType} sample: ${err.message}`);
+        }
+      }
+    });
+
+    await Promise.all(loadTasks);
+
+    // Log what was resolved
+    for (const [track, { sample }] of Object.entries(this._resolvedSamples)) {
+      console.log(`   ${track}: ${sample.name} (${sample.source})`);
     }
   }
 
@@ -159,6 +237,7 @@ export class Composer {
     console.log(`   Total duration: ${arrangement.totalDuration.toFixed(1)}s`);
     console.log(`   Total sections: ${arrangement.sections.length}`);
 
+    clearCache();
     return arrangement;
   }
 
@@ -221,18 +300,20 @@ export class Composer {
     // Generate each drum element
     for (const [element, steps] of Object.entries(pattern)) {
       const buffer = new Float32Array(totalSamples);
-      let sampleFn;
 
-      switch (element) {
-        case 'kick':  sampleFn = () => generateKick(); break;
-        case 'snare': sampleFn = () => generateSnare(); break;
-        case 'clap':  sampleFn = () => generateClap(); break;
-        case 'hihat': sampleFn = (vel) => generateHiHat({ open: vel > 0.7 }); break;
-        default: continue;
+      // Use catalog sample if resolved, otherwise synthesize
+      let hitSound;
+      if (this._resolvedSamples[element]) {
+        hitSound = normalizeSample(this._resolvedSamples[element].audio, 0.9);
+      } else {
+        switch (element) {
+          case 'kick':  hitSound = generateKick(); break;
+          case 'snare': hitSound = generateSnare(); break;
+          case 'clap':  hitSound = generateClap(); break;
+          case 'hihat': hitSound = generateHiHat({ open: false }); break;
+          default: continue;
+        }
       }
-
-      // Pre-generate the hit sound
-      const hitSound = sampleFn(1);
 
       if (this.humanize) {
         // Humanized path: apply swing, velocity variation, ghost notes, micro-timing
@@ -279,21 +360,40 @@ export class Composer {
     // Skip chords for some sections
     if (sectionName === 'breakdown' && intensity < 0.3) return null;
 
-    const chordDuration = this.barDuration; // One chord per bar
+    const resolved = this._resolvedSamples['pad'];
 
-    for (let bar = 0; bar < bars; bar++) {
-      const chordIdx = bar % progression.length;
-      const chord = progression[chordIdx];
+    if (resolved) {
+      // Use catalog pad sample, pitch-shifted per chord
+      const baseSample = resolved.audio;
+      const baseKey = resolved.sample.key;
 
-      const padAudio = generatePad(chord.notes, {
-        duration: chordDuration,
-        gain: 0.3 * intensity,
-        attack: sectionName === 'intro' ? 0.5 : 0.2,
-        release: 0.3,
-        filterCutoff: 1500 + 2000 * intensity,
-      });
+      for (let bar = 0; bar < bars; bar++) {
+        const chordIdx = bar % progression.length;
+        const chord = progression[chordIdx];
 
-      WavWriter.overlay(buffer, padAudio, bar * barSamples, 1.0);
+        let audio = baseKey ? transposeSample(baseSample, baseKey, chord.root) : baseSample;
+        audio = fitToLength(audio, barSamples);
+        audio = normalizeSample(audio, 0.3 * intensity);
+        WavWriter.overlay(buffer, audio, bar * barSamples, 1.0);
+      }
+    } else {
+      // Synthesis fallback
+      const chordDuration = this.barDuration;
+
+      for (let bar = 0; bar < bars; bar++) {
+        const chordIdx = bar % progression.length;
+        const chord = progression[chordIdx];
+
+        const padAudio = generatePad(chord.notes, {
+          duration: chordDuration,
+          gain: 0.3 * intensity,
+          attack: sectionName === 'intro' ? 0.5 : 0.2,
+          release: 0.3,
+          filterCutoff: 1500 + 2000 * intensity,
+        });
+
+        WavWriter.overlay(buffer, padAudio, bar * barSamples, 1.0);
+      }
     }
 
     return buffer;
@@ -309,32 +409,52 @@ export class Composer {
 
     if (sectionName === 'intro' && intensity < 0.5) return null;
 
-    // Choose bass style based on genre
-    const bassType = this.genre === 'edm' ? 'reese' :
-                     this.genre === 'lofi' ? 'sub' :
-                     this.genre === 'rock' ? 'pluck' : 'sub';
-
-    // Simple bass pattern: root notes following chord progression
     const beatSamples = durationToSamples(this.beatDuration);
+    const resolved = this._resolvedSamples['bass'];
 
-    for (let bar = 0; bar < bars; bar++) {
-      const chordIdx = bar % progression.length;
-      const chord = progression[chordIdx];
-      const bassNote = `${chord.root}2`; // Bass octave
+    if (resolved) {
+      // Use catalog sample, pitch-shifted per chord root
+      const baseSample = resolved.audio;
+      const baseKey = resolved.sample.key;
+      const noteDurationSamples = durationToSamples(this.beatDuration * 0.9);
 
-      // Pattern: hit on beats 1 and 3
-      const pattern = [1, 0, 0.7, 0]; // Per beat within bar
+      for (let bar = 0; bar < bars; bar++) {
+        const chordIdx = bar % progression.length;
+        const chord = progression[chordIdx];
+        const pattern = [1, 0, 0.7, 0];
 
-      for (let beat = 0; beat < 4; beat++) {
-        if (pattern[beat] > 0) {
-          const bassAudio = generateBass(bassNote, {
-            duration: this.beatDuration * 0.9,
-            type: bassType,
-            gain: 0.6 * intensity * pattern[beat],
-          });
+        for (let beat = 0; beat < 4; beat++) {
+          if (pattern[beat] > 0) {
+            let audio = baseKey ? transposeSample(baseSample, baseKey, chord.root) : baseSample;
+            audio = fitToLength(audio, noteDurationSamples);
+            audio = normalizeSample(audio, 0.6 * intensity * pattern[beat]);
+            const offset = bar * barSamples + beat * beatSamples;
+            WavWriter.overlay(buffer, audio, offset, 1.0);
+          }
+        }
+      }
+    } else {
+      // Synthesis fallback
+      const bassType = this.genre === 'edm' ? 'reese' :
+                       this.genre === 'lofi' ? 'sub' :
+                       this.genre === 'rock' ? 'pluck' : 'sub';
 
-          const offset = bar * barSamples + beat * beatSamples;
-          WavWriter.overlay(buffer, bassAudio, offset, 1.0);
+      for (let bar = 0; bar < bars; bar++) {
+        const chordIdx = bar % progression.length;
+        const chord = progression[chordIdx];
+        const bassNote = `${chord.root}2`;
+        const pattern = [1, 0, 0.7, 0];
+
+        for (let beat = 0; beat < 4; beat++) {
+          if (pattern[beat] > 0) {
+            const bassAudio = generateBass(bassNote, {
+              duration: this.beatDuration * 0.9,
+              type: bassType,
+              gain: 0.6 * intensity * pattern[beat],
+            });
+            const offset = bar * barSamples + beat * beatSamples;
+            WavWriter.overlay(buffer, bassAudio, offset, 1.0);
+          }
         }
       }
     }
@@ -344,13 +464,25 @@ export class Composer {
 
   /**
    * Generate a melody line for chorus/drop sections.
-   * Uses Markov chain melody generation when enabled.
+   * Uses Markov chain melody generation with chord awareness when enabled.
    */
   generateMelodySection(progression, bars, intensity) {
     const barSamples = durationToSamples(this.barDuration);
     const totalSamples = bars * barSamples;
     const buffer = new Float32Array(totalSamples);
     const stepSamples = durationToSamples(this.stepDuration);
+
+    // If we have a resolved synth loop sample, use it for the whole section
+    const resolved = this._resolvedSamples['synth'];
+    if (resolved && resolved.sample.classification === 'loop') {
+      const baseSample = resolved.audio;
+      const baseKey = resolved.sample.key;
+      let audio = baseKey ? transposeSample(baseSample, baseKey, this.key) : baseSample;
+      audio = fitToLength(audio, totalSamples);
+      audio = normalizeSample(audio, 0.35 * intensity);
+      WavWriter.overlay(buffer, audio, 0, 1.0);
+      return buffer;
+    }
 
     if (this.useMarkov && this.markov) {
       // Markov chain melody: generates musically coherent phrases
@@ -359,10 +491,13 @@ export class Composer {
                           this.genre === 'hiphop' ? 'syncopated' : 'flowing';
 
       const contour = pick(['arch', 'wave', 'ascending', 'flat']);
+      const stepsPerChord = Math.floor(16 * bars / progression.length);
       const melody = this.markov.generateMelody(bars, {
         rhythmStyle,
         contour,
         useMotifs: true,
+        chords: progression,
+        stepsPerChord,
       });
 
       for (const event of melody) {

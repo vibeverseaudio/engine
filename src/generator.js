@@ -69,6 +69,107 @@ function highPass(samples, cutoffHz) {
   return output;
 }
 
+/**
+ * Hal Chamberlin State Variable Filter — 12dB/octave with resonance.
+ * Provides lowpass, highpass, bandpass, and notch in one pass.
+ *
+ * @param {Float32Array} samples - Input buffer
+ * @param {number} cutoffHz - Filter cutoff frequency
+ * @param {number} Q - Resonance (0.5 = no resonance, 20 = high resonance)
+ * @param {string} type - 'lowpass', 'highpass', 'bandpass', 'notch'
+ * @returns {Float32Array}
+ */
+function svFilter(samples, cutoffHz, Q = 1, type = 'lowpass') {
+  const output = new Float32Array(samples.length);
+  const q = 1 / Q;
+  let low = 0, band = 0, high = 0;
+
+  for (let i = 0; i < samples.length; i++) {
+    const f = 2 * Math.sin(Math.PI * Math.min(cutoffHz, SAMPLE_RATE * 0.45) / SAMPLE_RATE);
+    low += f * band;
+    high = samples[i] - low - q * band;
+    band += f * high;
+
+    switch (type) {
+      case 'highpass': output[i] = high; break;
+      case 'bandpass': output[i] = band; break;
+      case 'notch':    output[i] = low + high; break;
+      default:         output[i] = low; break;
+    }
+  }
+
+  return output;
+}
+
+/**
+ * SVF with time-varying cutoff — for filter envelopes and LFO modulation.
+ * cutoffFn(sampleIndex) returns the cutoff frequency at each sample.
+ *
+ * @param {Float32Array} samples - Input buffer
+ * @param {function} cutoffFn - Function(index) → cutoff Hz
+ * @param {number} Q - Resonance
+ * @param {string} type - Filter type
+ * @returns {Float32Array}
+ */
+function svFilterModulated(samples, cutoffFn, Q = 1, type = 'lowpass') {
+  const output = new Float32Array(samples.length);
+  const q = 1 / Q;
+  let low = 0, band = 0, high = 0;
+
+  for (let i = 0; i < samples.length; i++) {
+    const cutoff = cutoffFn(i);
+    const f = 2 * Math.sin(Math.PI * Math.min(cutoff, SAMPLE_RATE * 0.45) / SAMPLE_RATE);
+    low += f * band;
+    high = samples[i] - low - q * band;
+    band += f * high;
+
+    switch (type) {
+      case 'highpass': output[i] = high; break;
+      case 'bandpass': output[i] = band; break;
+      case 'notch':    output[i] = low + high; break;
+      default:         output[i] = low; break;
+    }
+  }
+
+  return output;
+}
+
+/**
+ * Filter envelope — sweeps SVF cutoff from start→peak over attack, then decays.
+ *
+ * @param {Float32Array} samples - Input buffer
+ * @param {Object} params
+ * @param {number} params.startCutoff - Initial cutoff Hz
+ * @param {number} params.peakCutoff - Peak cutoff Hz
+ * @param {number} params.Q - Resonance
+ * @param {number} params.attack - Attack time in seconds
+ * @param {number} params.decay - Decay time in seconds
+ * @returns {Float32Array}
+ */
+function filterEnvelope(samples, params = {}) {
+  const {
+    startCutoff = 200,
+    peakCutoff = 4000,
+    Q = 2,
+    attack = 0.01,
+    decay = 0.3,
+  } = params;
+
+  const attackSamples = attack * SAMPLE_RATE;
+  const decaySamples = decay * SAMPLE_RATE;
+
+  return svFilterModulated(samples, (i) => {
+    if (i < attackSamples) {
+      // Attack: sweep from start to peak
+      const t = i / attackSamples;
+      return startCutoff + (peakCutoff - startCutoff) * t;
+    }
+    // Decay: exponential fall from peak back toward start
+    const t = (i - attackSamples) / decaySamples;
+    return startCutoff + (peakCutoff - startCutoff) * Math.exp(-t * 3);
+  }, Q);
+}
+
 // ─── Effects ──────────────────────────────────────────────────
 
 function distortion(samples, amount = 2) {
@@ -289,8 +390,27 @@ export function generateBass(note, opts = {}) {
 
   // Apply appropriate filtering
   if (type === 'sub') return lowPass(output, 200);
-  if (type === 'acid') return lowPass(output, 800 + 2000 * Math.exp(-0.5));
-  return lowPass(output, 2000);
+  if (type === 'acid') {
+    // Classic acid squelch: fast filter sweep with resonance
+    return filterEnvelope(output, {
+      startCutoff: 200,
+      peakCutoff: 4000,
+      Q: 8,
+      attack: 0.005,
+      decay: 0.15,
+    });
+  }
+  if (type === 'pluck') {
+    // Pluck bass: fast filter sweep for attack transient
+    return filterEnvelope(output, {
+      startCutoff: 300,
+      peakCutoff: 3000,
+      Q: 3,
+      attack: 0.005,
+      decay: 0.2,
+    });
+  }
+  return svFilter(output, 2000, 1.5);
 }
 
 /**
@@ -332,7 +452,14 @@ export function generateSynth(note, opts = {}) {
     output[i] = oscFn(phase) * env * gain;
   }
 
-  return lowPass(output, filterCutoff);
+  // SVF with filter envelope tracking amp ADSR: starts bright, decays to cutoff
+  return filterEnvelope(output, {
+    startCutoff: filterCutoff,
+    peakCutoff: Math.min(filterCutoff * 2, 16000),
+    Q: 1.5,
+    attack: attack,
+    decay: decay + 0.1,
+  });
 }
 
 /**
@@ -375,7 +502,13 @@ export function generatePad(notes, opts = {}) {
     }
   }
 
-  return lowPass(output, filterCutoff);
+  // SVF with slow LFO modulation for "breathing" movement
+  const lfoRate = 0.5 + Math.random() * 1.5; // 0.5–2 Hz
+  const lfoDepth = filterCutoff * 0.3; // 30% depth
+  return svFilterModulated(output, (i) => {
+    const lfo = Math.sin(TWO_PI * lfoRate * i / SAMPLE_RATE);
+    return filterCutoff + lfo * lfoDepth;
+  }, 1.2);
 }
 
 /**
@@ -492,4 +625,4 @@ export function timeStretch(buffer, ratio) {
   return output;
 }
 
-export { SAMPLE_RATE, lowPass, highPass, distortion, bitcrush, noise };
+export { SAMPLE_RATE, lowPass, highPass, svFilter, svFilterModulated, filterEnvelope, distortion, bitcrush, noise };

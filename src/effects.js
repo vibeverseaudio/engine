@@ -1,0 +1,373 @@
+/**
+ * DSP Effects Module — reverb, delay, compressor, EQ.
+ * All pure JS, zero dependencies. Operates on Float32Array buffers.
+ */
+
+const SAMPLE_RATE = 44100;
+const TWO_PI = 2 * Math.PI;
+
+// ─── Delay Line Utility ──────────────────────────────────────
+
+class DelayLine {
+  constructor(maxSamples) {
+    this.buffer = new Float32Array(maxSamples);
+    this.length = maxSamples;
+    this.writeIdx = 0;
+  }
+
+  write(sample) {
+    this.buffer[this.writeIdx] = sample;
+    this.writeIdx = (this.writeIdx + 1) % this.length;
+  }
+
+  read(delaySamples) {
+    let idx = this.writeIdx - delaySamples;
+    if (idx < 0) idx += this.length;
+    return this.buffer[idx | 0];
+  }
+
+  readInterp(delaySamples) {
+    const idx = this.writeIdx - delaySamples;
+    const i = Math.floor(idx);
+    const frac = idx - i;
+    let i0 = i % this.length;
+    if (i0 < 0) i0 += this.length;
+    const i1 = (i0 + 1) % this.length;
+    return this.buffer[i0] * (1 - frac) + this.buffer[i1] * frac;
+  }
+}
+
+// ─── Allpass Filter (for reverb diffusion) ───────────────────
+
+class Allpass {
+  constructor(delaySamples, gain) {
+    this.delay = new DelayLine(delaySamples + 1);
+    this.delaySamples = delaySamples;
+    this.gain = gain;
+  }
+
+  process(input) {
+    const delayed = this.delay.read(this.delaySamples);
+    const output = -this.gain * input + delayed;
+    this.delay.write(input + this.gain * output);
+    return output;
+  }
+}
+
+// ─── Dattorro Plate Reverb ───────────────────────────────────
+
+/**
+ * Dattorro plate reverb (Jon Dattorro, JAES 1997).
+ * Figure-8 topology with input diffusion and modulated tank.
+ *
+ * @param {Float32Array} input - Mono input buffer
+ * @param {Object} params
+ * @param {number} params.decay - Feedback amount 0-1 (default 0.7)
+ * @param {number} params.damping - High-freq damping 0-1 (default 0.5)
+ * @param {number} params.wet - Wet/dry mix 0-1 (default 0.3)
+ * @param {number} params.predelay - Predelay in ms (default 20)
+ * @returns {{ left: Float32Array, right: Float32Array }}
+ */
+export function plateReverb(input, params = {}) {
+  const {
+    decay = 0.7,
+    damping = 0.5,
+    wet = 0.3,
+    predelay = 20,
+  } = params;
+
+  const len = input.length;
+  const left = new Float32Array(len);
+  const right = new Float32Array(len);
+
+  // Predelay line
+  const predelaySamples = Math.floor(predelay * SAMPLE_RATE / 1000);
+  const preDelay = new DelayLine(Math.max(predelaySamples + 1, 2));
+
+  // Input diffusers (4 allpass filters in series)
+  const inputDiffusers = [
+    new Allpass(142, 0.75),
+    new Allpass(107, 0.75),
+    new Allpass(379, 0.625),
+    new Allpass(277, 0.625),
+  ];
+
+  // Tank delays — two parallel feedback paths
+  // Left tank
+  const tankAP1L = new Allpass(672, 0.7);
+  const tankDelay1L = new DelayLine(4453);
+  const tankAP2L = new Allpass(1800, 0.5);
+  const tankDelay2L = new DelayLine(3720);
+
+  // Right tank
+  const tankAP1R = new Allpass(908, 0.7);
+  const tankDelay1R = new DelayLine(4217);
+  const tankAP2R = new Allpass(2656, 0.5);
+  const tankDelay2R = new DelayLine(3163);
+
+  // Damping filters (one-pole lowpass)
+  let damp1L = 0, damp1R = 0;
+  const dampCoeff = damping * 0.4 + 0.05; // Map 0-1 to gentle range
+
+  // LFO for tank modulation
+  let lfoPhase = 0;
+  const lfoRate = 0.5; // Hz
+
+  // Tank state
+  let tank1L = 0, tank1R = 0;
+
+  for (let i = 0; i < len; i++) {
+    // Predelay
+    preDelay.write(input[i]);
+    let sig = preDelay.read(predelaySamples);
+
+    // Input diffusion
+    for (const diff of inputDiffusers) {
+      sig = diff.process(sig);
+    }
+
+    // LFO modulation (subtle pitch modulation in tank)
+    lfoPhase += TWO_PI * lfoRate / SAMPLE_RATE;
+    if (lfoPhase > TWO_PI) lfoPhase -= TWO_PI;
+    const lfoVal = Math.sin(lfoPhase) * 8; // ±8 samples modulation
+
+    // Left tank
+    let inL = sig + tank1R * decay;
+    inL = tankAP1L.process(inL);
+    tankDelay1L.write(inL);
+    let tapL = tankDelay1L.readInterp(4450 + lfoVal);
+    // Damping
+    damp1L = tapL * (1 - dampCoeff) + damp1L * dampCoeff;
+    tapL = damp1L;
+    tapL = tankAP2L.process(tapL);
+    tankDelay2L.write(tapL);
+    tank1L = tankDelay2L.read(3718) * decay;
+
+    // Right tank
+    let inR = sig + tank1L * decay;
+    inR = tankAP1R.process(inR);
+    tankDelay1R.write(inR);
+    let tapR = tankDelay1R.readInterp(4215 - lfoVal);
+    // Damping
+    damp1R = tapR * (1 - dampCoeff) + damp1R * dampCoeff;
+    tapR = damp1R;
+    tapR = tankAP2R.process(tapR);
+    tankDelay2R.write(tapR);
+    tank1R = tankDelay2R.read(3161) * decay;
+
+    // Stereo output tapped from multiple points in tank
+    const outL = tankDelay1L.read(266) + tankDelay1L.read(2974)
+               - tankAP2L.process(tankDelay2L.read(1913))
+               + tankDelay2R.read(1996);
+    const outR = tankDelay1R.read(353) + tankDelay1R.read(3627)
+               - tankAP2R.process(tankDelay2R.read(1228))
+               + tankDelay2L.read(2111);
+
+    // Mix dry/wet
+    left[i] = input[i] * (1 - wet) + outL * wet * 0.35;
+    right[i] = input[i] * (1 - wet) + outR * wet * 0.35;
+  }
+
+  return { left, right };
+}
+
+/**
+ * Mono reverb — returns mono Float32Array (sum of L+R).
+ * Convenience wrapper for use in the mixer's send architecture.
+ */
+export function monoReverb(input, params = {}) {
+  const { left, right } = plateReverb(input, params);
+  const output = new Float32Array(input.length);
+  for (let i = 0; i < input.length; i++) {
+    output[i] = (left[i] + right[i]) * 0.5;
+  }
+  return output;
+}
+
+// ─── Stereo Delay (ping-pong) ────────────────────────────────
+
+/**
+ * Stereo delay with optional ping-pong routing.
+ *
+ * @param {Float32Array} input - Mono input
+ * @param {Object} params
+ * @param {number} params.time - Delay time in seconds (default 0.375)
+ * @param {number} params.feedback - Feedback amount 0-1 (default 0.4)
+ * @param {number} params.wet - Wet/dry mix 0-1 (default 0.3)
+ * @param {boolean} params.pingPong - Alternate L/R (default true)
+ * @returns {Float32Array} Mono output (summed stereo for send use)
+ */
+export function stereoDelay(input, params = {}) {
+  const {
+    time = 0.375,
+    feedback = 0.4,
+    wet = 0.3,
+    pingPong = true,
+  } = params;
+
+  const len = input.length;
+  const output = new Float32Array(len);
+  const delaySamples = Math.floor(time * SAMPLE_RATE);
+  const delayL = new DelayLine(delaySamples + 1);
+  const delayR = new DelayLine(delaySamples + 1);
+
+  // Highpass feedback filter state (200Hz cutoff to prevent mud)
+  const hpRC = 1 / (TWO_PI * 200);
+  const hpDt = 1 / SAMPLE_RATE;
+  const hpAlpha = hpRC / (hpRC + hpDt);
+  let hpPrevL = 0, hpPrevR = 0, hpPrevInL = 0, hpPrevInR = 0;
+
+  for (let i = 0; i < len; i++) {
+    const tapL = delayL.read(delaySamples);
+    const tapR = delayR.read(delaySamples);
+
+    // Highpass on feedback
+    const hpL = hpAlpha * (hpPrevL + tapL - hpPrevInL);
+    const hpR = hpAlpha * (hpPrevR + tapR - hpPrevInR);
+    hpPrevInL = tapL; hpPrevInR = tapR;
+    hpPrevL = hpL; hpPrevR = hpR;
+
+    if (pingPong) {
+      // Ping-pong: input → L delay, L feedback → R delay, R feedback → L
+      delayL.write(input[i] + hpR * feedback);
+      delayR.write(hpL * feedback);
+    } else {
+      // Standard stereo delay
+      delayL.write(input[i] + hpL * feedback);
+      delayR.write(input[i] + hpR * feedback);
+    }
+
+    // Sum to mono for send return
+    output[i] = input[i] * (1 - wet) + (tapL + tapR) * 0.5 * wet;
+  }
+
+  return output;
+}
+
+// ─── Feed-forward RMS Compressor ─────────────────────────────
+
+/**
+ * Feed-forward RMS compressor.
+ *
+ * @param {Float32Array} input - Audio buffer
+ * @param {Object} params
+ * @param {number} params.threshold - Threshold in dB (default -12)
+ * @param {number} params.ratio - Compression ratio (default 4)
+ * @param {number} params.attack - Attack time in ms (default 10)
+ * @param {number} params.release - Release time in ms (default 100)
+ * @param {number} params.makeupGain - Makeup gain in dB (default 0)
+ * @returns {Float32Array}
+ */
+export function compressor(input, params = {}) {
+  const {
+    threshold = -12,
+    ratio = 4,
+    attack = 10,
+    release = 100,
+    makeupGain = 0,
+  } = params;
+
+  const len = input.length;
+  const output = new Float32Array(len);
+
+  const threshLin = Math.pow(10, threshold / 20);
+  const makeupLin = Math.pow(10, makeupGain / 20);
+  const attackCoeff = Math.exp(-1 / (attack * SAMPLE_RATE / 1000));
+  const releaseCoeff = Math.exp(-1 / (release * SAMPLE_RATE / 1000));
+
+  // RMS window
+  const rmsWindowSize = Math.floor(SAMPLE_RATE * 0.005); // 5ms window
+  let rmsSum = 0;
+  let envelope = 0;
+
+  for (let i = 0; i < len; i++) {
+    // Update running RMS
+    const sqSample = input[i] * input[i];
+    rmsSum += sqSample;
+    if (i >= rmsWindowSize) {
+      rmsSum -= input[i - rmsWindowSize] * input[i - rmsWindowSize];
+    }
+    const windowLen = Math.min(i + 1, rmsWindowSize);
+    const rms = Math.sqrt(rmsSum / windowLen);
+
+    // Envelope follower
+    const coeff = rms > envelope ? attackCoeff : releaseCoeff;
+    envelope = coeff * envelope + (1 - coeff) * rms;
+
+    // Gain computation
+    let gain = 1.0;
+    if (envelope > threshLin) {
+      const overDB = 20 * Math.log10(envelope / threshLin);
+      const reductionDB = overDB * (1 - 1 / ratio);
+      gain = Math.pow(10, -reductionDB / 20);
+    }
+
+    output[i] = input[i] * gain * makeupLin;
+  }
+
+  return output;
+}
+
+// ─── 3-Band EQ ───────────────────────────────────────────────
+
+/**
+ * 3-band EQ using crossover filters.
+ *
+ * @param {Float32Array} input - Audio buffer
+ * @param {Object} params
+ * @param {number} params.lowGain - Low band gain in dB (default 0)
+ * @param {number} params.midGain - Mid band gain in dB (default 0)
+ * @param {number} params.highGain - High band gain in dB (default 0)
+ * @param {number} params.lowFreq - Low/mid crossover Hz (default 200)
+ * @param {number} params.highFreq - Mid/high crossover Hz (default 3000)
+ * @returns {Float32Array}
+ */
+export function eq3Band(input, params = {}) {
+  const {
+    lowGain = 0,
+    midGain = 0,
+    highGain = 0,
+    lowFreq = 200,
+    highFreq = 3000,
+  } = params;
+
+  const len = input.length;
+  const output = new Float32Array(len);
+
+  const lowLin = Math.pow(10, lowGain / 20);
+  const midLin = Math.pow(10, midGain / 20);
+  const highLin = Math.pow(10, highGain / 20);
+
+  // One-pole filter coefficients
+  const lpRC = 1 / (TWO_PI * lowFreq);
+  const hpRC = 1 / (TWO_PI * highFreq);
+  const dt = 1 / SAMPLE_RATE;
+  const lpAlpha = dt / (lpRC + dt);
+  const hpAlpha = hpRC / (hpRC + dt);
+
+  let lpState = 0;
+  let hpState = 0;
+  let hpPrev = 0;
+
+  for (let i = 0; i < len; i++) {
+    const sample = input[i];
+
+    // Low band: lowpass at lowFreq
+    lpState = lpState + lpAlpha * (sample - lpState);
+    const low = lpState;
+
+    // High band: highpass at highFreq
+    hpState = hpAlpha * (hpState + sample - hpPrev);
+    hpPrev = sample;
+    const high = hpState;
+
+    // Mid band: what's left
+    const mid = sample - low - high;
+
+    output[i] = low * lowLin + mid * midLin + high * highLin;
+  }
+
+  return output;
+}
+
+export { SAMPLE_RATE };

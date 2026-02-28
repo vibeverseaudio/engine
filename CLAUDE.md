@@ -1,0 +1,78 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Project Overview
+
+AI Music Engine is a zero-dependency Node.js (18+) application that generates music through pure mathematical audio synthesis. It produces WAV audio files, stem exports, and DAW project files (Reaper .rpp, Ableton .als) — all without any npm dependencies.
+
+## Commands
+
+```bash
+npm run generate    # Generate synthetic sample library to samples/
+npm run compose     # Compose a song from the sample catalog
+npm run catalog     # Display catalog summary
+npm run demo        # Full pipeline: generate + compose multiple genres
+npm run ui          # Start web UI on http://localhost:3000
+npm run import      # Import samples from Google Drive (default path)
+npm run import:logic # Import Logic Pro Quicksampler samples
+npm run lint        # ESLint on src/ and test/
+npm run lint:fix    # ESLint with auto-fix
+npm test            # Run all tests (node:test runner)
+npm run test:watch  # Run tests in watch mode
+```
+
+Custom import path: `node src/index.js import /path/to/samples`
+
+## Architecture
+
+The system is a **pipeline architecture** with a clean dependency DAG (no circular imports):
+
+```
+CLI (index.js) — command router, orchestrates full pipeline
+  ↓
+Generator (generator.js) — pure-math audio synthesis (oscillators, envelopes, filters, drums, bass, synths, pads)
+  ↓
+Catalog (catalog.js) — indexes samples with metadata (key, BPM, type, tags), persists as catalog.json
+  ↓
+Composer (composer.js) — arranges full songs: song structures, drum patterns, chord progressions, melody, arps
+  │   uses: MarkovMelody (composition/markov-melody.js) — Markov chain melody generation with style matrices
+  │   uses: Humanize (composition/humanize.js) — velocity/swing/timing/ghost notes per genre preset
+  ↓
+Mixer (mixer.js) — stereo rendering with per-track gain/pan, normalization, soft clipping; exports WAV + stems
+  ↓
+Exporters (exporters/reaper-project.js, exporters/ableton-project.js) — DAW project files referencing stems
+```
+
+**Audio I/O** (foundational, no internal dependencies):
+- `utils/music-theory.js` — scales, chords, progressions, note/frequency conversion, `normalizeNoteName()`
+- `utils/wav-writer.js` — 16-bit PCM WAV encoder, mix/concat/overlay utilities
+- `utils/wav-reader.js` — WAV decoder (16/24-bit PCM, 32-bit float) → mono Float32Array
+- `utils/aiff-reader.js` — AIFF/AIFF-C decoder (Logic Pro .aif) → mono Float32Array
+
+**Audio Analysis** (`analysis/` — pure JS, zero dependencies):
+- `analysis/fft.js` — Radix-2 Cooley-Tukey FFT, Hann/Hamming windows
+- `analysis/key-detector.js` — STFT → chromagram → Krumhansl-Schmuckler key detection
+- `analysis/bpm-detector.js` — Spectral flux onset detection → autocorrelation BPM detection
+- `analysis/audio-features.js` — RMS, peak, crest factor, ZCR, spectral centroid, one-shot/loop classification
+- `analysis/audio-analyzer.js` — Orchestrator: runs appropriate analyses per sample type
+
+**Import Pipeline** (`import/`):
+- `import/filename-parser.js` — Extract BPM, key, type, tags from filenames and directory structure
+- `import/bulk-importer.js` — Recursive directory scanner, ZIP extraction, incremental import, progress reporting
+
+**Web layer** (`web/server.js` + `web/public/index.html`):
+- Zero-dependency HTTP server with REST API (`/api/catalog`, `/api/compose`, `/api/output`, `/api/audio/:file`)
+- Single-file browser UI with waveform visualization, playback, and stem controls
+
+## Key Conventions
+
+- **ES Modules** throughout (`"type": "module"` in package.json, use `import`/`export`)
+- **No runtime dependencies** — all audio synthesis, WAV encoding, HTTP serving, and gzip (for .als) use Node.js built-ins only. ESLint is a devDependency only
+- **Sample rate**: 44100 Hz (constant in generator.js)
+- **Audio data**: Float32Array buffers throughout the pipeline, converted to 16-bit PCM only at WAV export
+- **Output directories**: `samples/` for generated sample library, `output/` for compositions (both gitignored)
+
+## Samples Path
+
+User's sample library is located at: `/Users/brian/bcrumrin@gmail.com - Google Drive/My Drive/Music/Samples`

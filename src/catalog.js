@@ -14,7 +14,7 @@
  * - filePath: Path to the WAV file on disk
  */
 
-import { readdir, readFile, writeFile, mkdir } from 'fs/promises';
+import { readFile, writeFile, mkdir } from 'fs/promises';
 import { join } from 'path';
 import { keysCompatible } from './utils/music-theory.js';
 
@@ -94,7 +94,7 @@ export class SampleCatalog {
   getUniqueValues(field) {
     const values = new Set();
     for (const s of this.samples) {
-      if (s[field] != null) {
+      if (s[field] !== null && s[field] !== undefined) {
         if (Array.isArray(s[field])) {
           s[field].forEach(v => values.add(v));
         } else {
@@ -128,11 +128,31 @@ export class SampleCatalog {
   }
 
   /**
+   * Check if a file is already in the catalog by its path.
+   * @param {string} filePath
+   * @returns {boolean}
+   */
+  hasFile(filePath) {
+    return this.samples.some(s => s.filePath === filePath);
+  }
+
+  /**
+   * Remove all samples from a given source (e.g., for re-import).
+   * @param {string} source
+   * @returns {number} Number of samples removed
+   */
+  removeBySource(source) {
+    const before = this.samples.length;
+    this.samples = this.samples.filter(s => s.source !== source);
+    return before - this.samples.length;
+  }
+
+  /**
    * Find the best matching sample for given criteria.
    * Returns the closest match even if not perfect.
    */
   findBest({ type, key, bpm, tags = [] }) {
-    let candidates = this.samples.filter(s => s.type === type);
+    const candidates = this.samples.filter(s => s.type === type);
     if (candidates.length === 0) return null;
 
     // Score each candidate

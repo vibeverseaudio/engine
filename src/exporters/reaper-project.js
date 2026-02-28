@@ -11,7 +11,7 @@
  */
 
 import { writeFile, mkdir } from 'fs/promises';
-import { join, dirname, relative, resolve } from 'path';
+import { dirname, relative, resolve } from 'path';
 
 // Track colors (Reaper uses native OS color format: 0x01BBGGRR)
 const TRACK_COLORS = {

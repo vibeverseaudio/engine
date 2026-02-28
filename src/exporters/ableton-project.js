@@ -198,7 +198,7 @@ function buildMasterTrack(bpm) {
  * Build an audio track XML element.
  */
 function buildAudioTrack(opts) {
-  const { id, name, color, stemPath, stemAbsPath, duration, durationInBeats, sampleRate, trackIndex, stemName } = opts;
+  const { id, name, color, stemPath, stemAbsPath, duration, durationInBeats, sampleRate, stemName } = opts;
 
   // Volume/pan defaults per instrument
   const mixDefaults = {

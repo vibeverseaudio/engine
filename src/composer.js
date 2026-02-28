@@ -14,11 +14,7 @@
 import {
   getProgression,
   getScale,
-  getChord,
-  noteToFreq,
-  noteDuration,
   durationToSamples,
-  pitchShiftRatio,
   pick,
   NOTE_NAMES,
 } from './utils/music-theory.js';
@@ -32,7 +28,6 @@ import {
   generateSynth,
   generatePad,
   generateArp,
-  pitchShift,
   SAMPLE_RATE,
 } from './generator.js';
 

@@ -21,7 +21,6 @@ import { fileURLToPath } from 'url';
 import { SampleCatalog } from '../catalog.js';
 import { Composer } from '../composer.js';
 import { Mixer } from '../mixer.js';
-import { WavWriter } from '../utils/wav-writer.js';
 import { NOTE_NAMES, pick } from '../utils/music-theory.js';
 import { SAMPLE_RATE } from '../generator.js';
 import { generateReaperProject } from '../exporters/reaper-project.js';
@@ -284,7 +283,7 @@ async function streamFile(res, filePath) {
       'Content-Length': data.length,
     });
     res.end(data);
-  } catch (err) {
+  } catch (_err) {
     res.writeHead(404, { 'Content-Type': 'text/plain' });
     res.end('Not found');
   }

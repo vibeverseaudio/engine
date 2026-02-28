@@ -21,7 +21,7 @@ import { Mixer } from './mixer.js';
 import { WavWriter } from './utils/wav-writer.js';
 import {
   generateKick, generateSnare, generateHiHat, generateClap,
-  generateBass, generateSynth, generatePad, generateArp,
+  generateBass, generateSynth, generatePad,
   SAMPLE_RATE,
 } from './generator.js';
 import { NOTE_NAMES, getChord, pick } from './utils/music-theory.js';
@@ -340,6 +340,17 @@ async function demo() {
   console.log('╚═══════════════════════════════════════════════════════╝');
 }
 
+// ─── Import Command ──────────────────────────────────────────
+
+const GOOGLE_DRIVE_SAMPLES = '/Users/brian/bcrumrin@gmail.com - Google Drive/My Drive/Music/Samples';
+const LOGIC_QUICKSAMPLER = '/Library/Application Support/Logic/Samples/Quicksampler';
+
+async function importSamples(sourceDir) {
+  const { bulkImport } = await import('./import/bulk-importer.js');
+  const dir = sourceDir || GOOGLE_DRIVE_SAMPLES;
+  await bulkImport(dir, { catalogDir: SAMPLES_DIR });
+}
+
 // ─── CLI Router ───────────────────────────────────────────────
 
 const command = process.argv[2] || 'demo';
@@ -361,6 +372,12 @@ switch (command) {
   case 'demo':
     demo().catch(console.error);
     break;
+  case 'import':
+    importSamples(process.argv[3]).catch(console.error);
+    break;
+  case 'import-logic':
+    importSamples(LOGIC_QUICKSAMPLER).catch(console.error);
+    break;
   case 'ui': {
     const { startServer } = await import('./web/server.js');
     const port = process.argv[3] ? parseInt(process.argv[3]) : 3000;
@@ -373,8 +390,11 @@ switch (command) {
     console.log('  npm run compose           Compose a song');
     console.log('  npm run catalog           Show catalog contents');
     console.log('  npm run demo              Full demo pipeline');
+    console.log('  npm run import            Import samples from Google Drive');
+    console.log('  npm run import:logic      Import Logic Pro Quicksampler samples');
     console.log('  npm run ui               Start web UI');
     console.log('');
     console.log('  node src/index.js compose [key] [bpm] [genre]');
+    console.log('  node src/index.js import [directory]');
     console.log('  Example: node src/index.js compose C 120 lofi');
 }

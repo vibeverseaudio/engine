@@ -194,4 +194,28 @@ export function pick(arr) {
   return arr[Math.floor(Math.random() * arr.length)];
 }
 
+/**
+ * Normalize a note name: convert flats to sharps for consistent internal representation.
+ * e.g. Bb→A#, Db→C#, Eb→D#, Ab→G#, Gb→F#
+ * @param {string} note - Note name, possibly with 'b' for flat
+ * @returns {string} Normalized note name using sharps
+ */
+export function normalizeNoteName(note) {
+  if (!note || note.length === 0) return note;
+
+  // Capitalize first letter
+  const upper = note[0].toUpperCase() + note.slice(1);
+
+  // If it has a flat, convert to sharp equivalent
+  if (upper.length >= 2 && upper[1] === 'b') {
+    const flatMap = {
+      'Cb': 'B', 'Db': 'C#', 'Eb': 'D#', 'Fb': 'E',
+      'Gb': 'F#', 'Ab': 'G#', 'Bb': 'A#',
+    };
+    return flatMap[upper.slice(0, 2)] || upper;
+  }
+
+  return upper;
+}
+
 export { NOTE_MAP, NOTE_NAMES, SCALES, PROGRESSIONS, CHORD_TYPES };

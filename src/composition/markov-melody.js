@@ -13,7 +13,7 @@
  * - Contour shaping (controls overall melodic direction)
  */
 
-import { getScale, noteToFreq, pick } from '../utils/music-theory.js';
+import { getScale } from '../utils/music-theory.js';
 
 /**
  * Pre-built transition matrices for different musical styles.
@@ -185,7 +185,6 @@ export class MarkovMelody {
       // Resolve to root on last note if requested
       if (resolveToRoot && i === length - 1) {
         // Find nearest root note
-        const baseScale = getScale(this.key, this.scaleName);
         const rootIdx = this.scaleNotes.findIndex(n => n.startsWith(this.key) && n !== this.key);
         if (rootIdx >= 0) {
           nextDegree = rootIdx;
@@ -231,7 +230,7 @@ export class MarkovMelody {
           modifier = intVal < 0 ? bias : intVal > 0 ? 1 / bias : 1;
           break;
 
-        case 'wave':
+        case 'wave': {
           // Sinusoidal contour
           const target = Math.sin(progress * Math.PI * 2) > 0;
           if (target) {
@@ -240,6 +239,7 @@ export class MarkovMelody {
             modifier = intVal < 0 ? bias : 1 / bias;
           }
           break;
+        }
 
         case 'flat':
         default:

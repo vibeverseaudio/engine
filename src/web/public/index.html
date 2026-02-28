@@ -1,0 +1,1035 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AI Music Samples</title>
+  <style>
+    :root {
+      --bg: #0a0a0f;
+      --surface: #14141f;
+      --surface2: #1e1e2e;
+      --border: #2a2a3a;
+      --text: #e0e0e8;
+      --text-dim: #8888a0;
+      --accent: #6366f1;
+      --accent-glow: rgba(99, 102, 241, 0.3);
+      --green: #22c55e;
+      --orange: #f59e0b;
+      --red: #ef4444;
+      --cyan: #06b6d4;
+      --pink: #ec4899;
+      --radius: 8px;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'SF Mono', 'Fira Code', 'Cascadia Code', 'JetBrains Mono', monospace;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+
+    /* Header */
+    header {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 16px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      position: sticky;
+      top: 0;
+      z-index: 100;
+    }
+
+    .logo {
+      font-size: 18px;
+      font-weight: 700;
+      color: var(--accent);
+      letter-spacing: 1px;
+    }
+
+    .logo span { color: var(--text-dim); font-weight: 400; }
+
+    /* Main layout */
+    main {
+      display: grid;
+      grid-template-columns: 340px 1fr;
+      min-height: calc(100vh - 57px);
+    }
+
+    @media (max-width: 900px) {
+      main { grid-template-columns: 1fr; }
+    }
+
+    /* Sidebar - Compose panel */
+    .sidebar {
+      background: var(--surface);
+      border-right: 1px solid var(--border);
+      padding: 20px;
+      overflow-y: auto;
+    }
+
+    .section-title {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 2px;
+      color: var(--text-dim);
+      margin-bottom: 12px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .form-group {
+      margin-bottom: 16px;
+    }
+
+    .form-group label {
+      display: block;
+      font-size: 12px;
+      color: var(--text-dim);
+      margin-bottom: 6px;
+    }
+
+    select, input[type="number"] {
+      width: 100%;
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 8px 12px;
+      border-radius: var(--radius);
+      font-family: inherit;
+      font-size: 13px;
+      outline: none;
+      transition: border-color 0.2s;
+    }
+
+    select:focus, input:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 2px var(--accent-glow);
+    }
+
+    .toggle-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 0;
+    }
+
+    .toggle-row label {
+      font-size: 13px;
+      color: var(--text);
+    }
+
+    .toggle {
+      position: relative;
+      width: 40px;
+      height: 22px;
+    }
+
+    .toggle input {
+      opacity: 0;
+      width: 0;
+      height: 0;
+    }
+
+    .toggle-slider {
+      position: absolute;
+      cursor: pointer;
+      inset: 0;
+      background: var(--border);
+      border-radius: 22px;
+      transition: 0.3s;
+    }
+
+    .toggle-slider:before {
+      content: '';
+      position: absolute;
+      height: 16px;
+      width: 16px;
+      left: 3px;
+      bottom: 3px;
+      background: var(--text);
+      border-radius: 50%;
+      transition: 0.3s;
+    }
+
+    .toggle input:checked + .toggle-slider { background: var(--accent); }
+    .toggle input:checked + .toggle-slider:before { transform: translateX(18px); }
+
+    .compose-btn {
+      width: 100%;
+      padding: 12px;
+      background: var(--accent);
+      color: white;
+      border: none;
+      border-radius: var(--radius);
+      font-family: inherit;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.2s;
+      letter-spacing: 0.5px;
+      margin-top: 8px;
+    }
+
+    .compose-btn:hover { background: #5558e6; transform: translateY(-1px); }
+    .compose-btn:active { transform: translateY(0); }
+    .compose-btn:disabled {
+      background: var(--border);
+      cursor: not-allowed;
+      transform: none;
+    }
+
+    .compose-btn.loading {
+      position: relative;
+      color: transparent;
+    }
+
+    .compose-btn.loading::after {
+      content: '';
+      position: absolute;
+      width: 20px;
+      height: 20px;
+      top: 50%;
+      left: 50%;
+      margin: -10px 0 0 -10px;
+      border: 2px solid rgba(255,255,255,0.3);
+      border-top-color: white;
+      border-radius: 50%;
+      animation: spin 0.6s linear infinite;
+    }
+
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* Content area */
+    .content {
+      padding: 20px;
+      overflow-y: auto;
+    }
+
+    /* Composition cards */
+    .composition-list {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .composition-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+      transition: border-color 0.2s;
+    }
+
+    .composition-card:hover { border-color: var(--accent); }
+
+    .card-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 14px 16px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .card-title {
+      font-size: 14px;
+      font-weight: 600;
+    }
+
+    .card-meta {
+      display: flex;
+      gap: 12px;
+    }
+
+    .badge {
+      font-size: 11px;
+      padding: 3px 8px;
+      border-radius: 4px;
+      font-weight: 500;
+    }
+
+    .badge-genre { background: rgba(99,102,241,0.2); color: var(--accent); }
+    .badge-key { background: rgba(34,197,94,0.2); color: var(--green); }
+    .badge-bpm { background: rgba(245,158,11,0.2); color: var(--orange); }
+
+    /* Waveform and player */
+    .card-player {
+      padding: 16px;
+    }
+
+    .waveform-container {
+      position: relative;
+      height: 64px;
+      background: var(--surface2);
+      border-radius: 4px;
+      overflow: hidden;
+      cursor: pointer;
+      margin-bottom: 12px;
+    }
+
+    .waveform-canvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    .waveform-progress {
+      position: absolute;
+      top: 0;
+      left: 0;
+      height: 100%;
+      background: var(--accent-glow);
+      pointer-events: none;
+      transition: width 0.05s linear;
+    }
+
+    .waveform-time {
+      position: absolute;
+      bottom: 4px;
+      right: 8px;
+      font-size: 10px;
+      color: var(--text-dim);
+    }
+
+    .player-controls {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .play-btn {
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      background: var(--accent);
+      border: none;
+      color: white;
+      font-size: 14px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: background 0.2s;
+      flex-shrink: 0;
+    }
+
+    .play-btn:hover { background: #5558e6; }
+
+    .volume-slider {
+      width: 80px;
+      accent-color: var(--accent);
+    }
+
+    .player-label {
+      font-size: 12px;
+      color: var(--text-dim);
+      flex: 1;
+    }
+
+    /* Stems section */
+    .stems-section {
+      padding: 0 16px 16px;
+    }
+
+    .stems-title {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 1.5px;
+      color: var(--text-dim);
+      margin-bottom: 8px;
+    }
+
+    .stem-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 0;
+      border-bottom: 1px solid rgba(42,42,58,0.5);
+    }
+
+    .stem-row:last-child { border-bottom: none; }
+
+    .stem-name {
+      font-size: 12px;
+      width: 70px;
+      flex-shrink: 0;
+    }
+
+    .stem-mute {
+      width: 28px;
+      height: 22px;
+      border: 1px solid var(--border);
+      background: transparent;
+      color: var(--text-dim);
+      font-size: 9px;
+      font-family: inherit;
+      border-radius: 3px;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+
+    .stem-mute.active {
+      background: var(--red);
+      border-color: var(--red);
+      color: white;
+    }
+
+    .stem-solo {
+      width: 28px;
+      height: 22px;
+      border: 1px solid var(--border);
+      background: transparent;
+      color: var(--text-dim);
+      font-size: 9px;
+      font-family: inherit;
+      border-radius: 3px;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+
+    .stem-solo.active {
+      background: var(--orange);
+      border-color: var(--orange);
+      color: white;
+    }
+
+    .stem-volume {
+      flex: 1;
+      accent-color: var(--accent);
+    }
+
+    .stem-color {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    /* DAW export buttons */
+    .card-actions {
+      display: flex;
+      gap: 8px;
+      padding: 12px 16px;
+      border-top: 1px solid var(--border);
+      background: rgba(20,20,31,0.5);
+    }
+
+    .action-btn {
+      padding: 6px 14px;
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      font-family: inherit;
+      font-size: 12px;
+      border-radius: var(--radius);
+      cursor: pointer;
+      transition: all 0.2s;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .action-btn:hover {
+      border-color: var(--accent);
+      background: rgba(99,102,241,0.1);
+    }
+
+    .action-btn .icon { font-size: 14px; }
+
+    /* Empty state */
+    .empty-state {
+      text-align: center;
+      padding: 60px 20px;
+      color: var(--text-dim);
+    }
+
+    .empty-state h2 {
+      font-size: 18px;
+      margin-bottom: 8px;
+      color: var(--text);
+    }
+
+    .empty-state p {
+      font-size: 13px;
+      line-height: 1.5;
+    }
+
+    /* Catalog section */
+    .catalog-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+      gap: 8px;
+      margin-top: 12px;
+    }
+
+    .catalog-item {
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 10px;
+      font-size: 11px;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+
+    .catalog-item:hover {
+      border-color: var(--accent);
+      background: rgba(99,102,241,0.08);
+    }
+
+    .catalog-type {
+      font-weight: 600;
+      text-transform: uppercase;
+      font-size: 10px;
+      letter-spacing: 1px;
+      margin-bottom: 4px;
+    }
+
+    /* Status bar */
+    .status-bar {
+      position: fixed;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      background: var(--surface);
+      border-top: 1px solid var(--border);
+      padding: 6px 24px;
+      font-size: 11px;
+      color: var(--text-dim);
+      display: flex;
+      justify-content: space-between;
+      z-index: 100;
+    }
+
+    .status-dot {
+      display: inline-block;
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      margin-right: 6px;
+      background: var(--green);
+    }
+
+    /* Scrollbar */
+    ::-webkit-scrollbar { width: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+    ::-webkit-scrollbar-thumb:hover { background: var(--text-dim); }
+
+    /* Tab bar for sidebar */
+    .tab-bar {
+      display: flex;
+      gap: 0;
+      margin-bottom: 16px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+    }
+
+    .tab-btn {
+      flex: 1;
+      padding: 8px;
+      background: transparent;
+      border: none;
+      color: var(--text-dim);
+      font-family: inherit;
+      font-size: 12px;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+
+    .tab-btn.active {
+      background: var(--accent);
+      color: white;
+    }
+
+    .tab-btn:hover:not(.active) { background: var(--surface2); }
+
+    .tab-content { display: none; }
+    .tab-content.active { display: block; }
+  </style>
+</head>
+<body>
+
+<header>
+  <div class="logo">AI MUSIC <span>SAMPLES</span></div>
+  <div style="font-size: 12px; color: var(--text-dim)">
+    <span class="status-dot"></span>Engine Ready
+  </div>
+</header>
+
+<main>
+  <div class="sidebar">
+    <div class="tab-bar">
+      <button class="tab-btn active" data-tab="compose">Compose</button>
+      <button class="tab-btn" data-tab="catalog">Catalog</button>
+    </div>
+
+    <!-- Compose Tab -->
+    <div id="tab-compose" class="tab-content active">
+      <div class="section-title">New Composition</div>
+
+      <div class="form-group">
+        <label>Genre</label>
+        <select id="genre">
+          <option value="random">Random</option>
+          <option value="lofi">Lo-Fi</option>
+          <option value="edm">EDM</option>
+          <option value="hiphop">Hip-Hop</option>
+          <option value="pop">Pop</option>
+          <option value="rock">Rock</option>
+          <option value="trap">Trap</option>
+          <option value="house">House</option>
+        </select>
+      </div>
+
+      <div class="form-group">
+        <label>Key</label>
+        <select id="key">
+          <option value="random">Random</option>
+          <option value="C">C</option>
+          <option value="C#">C#</option>
+          <option value="D">D</option>
+          <option value="D#">D#</option>
+          <option value="E">E</option>
+          <option value="F">F</option>
+          <option value="F#">F#</option>
+          <option value="G">G</option>
+          <option value="G#">G#</option>
+          <option value="A">A</option>
+          <option value="A#">A#</option>
+          <option value="B">B</option>
+        </select>
+      </div>
+
+      <div class="form-group">
+        <label>BPM</label>
+        <input type="number" id="bpm" min="60" max="200" value="120" step="1">
+      </div>
+
+      <div class="form-group">
+        <label>Structure</label>
+        <select id="structure">
+          <option value="simple">Simple (Intro-Verse-Chorus-Verse-Chorus-Outro)</option>
+          <option value="standard">Standard (with Bridge)</option>
+          <option value="edm">EDM (Buildup/Drop)</option>
+          <option value="lofi">Lo-Fi (Verse-heavy)</option>
+          <option value="minimal">Minimal (Short)</option>
+        </select>
+      </div>
+
+      <div class="section-title" style="margin-top: 20px;">AI Features</div>
+
+      <div class="toggle-row">
+        <label>Markov Melody</label>
+        <label class="toggle">
+          <input type="checkbox" id="useMarkov" checked>
+          <span class="toggle-slider"></span>
+        </label>
+      </div>
+
+      <div class="toggle-row">
+        <label>Humanize</label>
+        <label class="toggle">
+          <input type="checkbox" id="humanize" checked>
+          <span class="toggle-slider"></span>
+        </label>
+      </div>
+
+      <button class="compose-btn" id="composeBtn" onclick="compose()">
+        Generate Track
+      </button>
+
+      <div id="composeStatus" style="font-size: 11px; color: var(--text-dim); margin-top: 8px; text-align: center;"></div>
+    </div>
+
+    <!-- Catalog Tab -->
+    <div id="tab-catalog" class="tab-content">
+      <div class="section-title">Sample Library</div>
+      <div id="catalogContent">Loading...</div>
+    </div>
+  </div>
+
+  <div class="content">
+    <div id="compositionList" class="composition-list">
+      <div class="empty-state">
+        <h2>No compositions yet</h2>
+        <p>Use the controls on the left to generate<br>your first AI-composed track.</p>
+      </div>
+    </div>
+  </div>
+</main>
+
+<div class="status-bar">
+  <span id="statusText">Ready</span>
+  <span id="statusRight">AI Music Samples v0.1</span>
+</div>
+
+<script>
+// ─── State ────────────────────────────────────────────────────
+const audioPlayers = {};
+let activePlayers = new Set();
+
+// Stem colors by name
+const STEM_COLORS = {
+  kick: '#ef4444', snare: '#f97316', clap: '#fb923c',
+  hihat: '#eab308', bass: '#3b82f6', chords: '#60a5fa',
+  melody: '#22c55e', arp: '#a855f7', pad: '#14b8a6',
+};
+
+// ─── Tab switching ────────────────────────────────────────────
+document.querySelectorAll('.tab-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+    document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
+    btn.classList.add('active');
+    document.getElementById(`tab-${btn.dataset.tab}`).classList.add('active');
+  });
+});
+
+// ─── Compose ──────────────────────────────────────────────────
+async function compose() {
+  const btn = document.getElementById('composeBtn');
+  const status = document.getElementById('composeStatus');
+
+  btn.classList.add('loading');
+  btn.disabled = true;
+  status.textContent = 'Composing... this may take a moment';
+  document.getElementById('statusText').textContent = 'Generating composition...';
+
+  try {
+    const genre = document.getElementById('genre').value;
+    const key = document.getElementById('key').value;
+
+    const body = {
+      genre: genre === 'random' ? undefined : genre,
+      key: key === 'random' ? undefined : key,
+      bpm: parseInt(document.getElementById('bpm').value),
+      structure: document.getElementById('structure').value,
+      humanize: document.getElementById('humanize').checked,
+      useMarkov: document.getElementById('useMarkov').checked,
+    };
+
+    const res = await fetch('/api/compose', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+
+    if (!res.ok) throw new Error(`Server error: ${res.status}`);
+    const data = await res.json();
+
+    status.textContent = `Created: ${data.genre} in ${data.key} at ${data.bpm} BPM`;
+    document.getElementById('statusText').textContent = 'Composition complete';
+
+    // Reload compositions
+    await loadCompositions();
+  } catch (err) {
+    status.textContent = `Error: ${err.message}`;
+    document.getElementById('statusText').textContent = 'Error generating composition';
+  } finally {
+    btn.classList.remove('loading');
+    btn.disabled = false;
+  }
+}
+
+// ─── Load compositions ───────────────────────────────────────
+async function loadCompositions() {
+  try {
+    const res = await fetch('/api/output');
+    const data = await res.json();
+
+    const list = document.getElementById('compositionList');
+
+    if (data.compositions.length === 0) {
+      list.innerHTML = `
+        <div class="empty-state">
+          <h2>No compositions yet</h2>
+          <p>Use the controls on the left to generate<br>your first AI-composed track.</p>
+        </div>`;
+      return;
+    }
+
+    list.innerHTML = data.compositions.map(comp => renderCard(comp)).join('');
+    document.getElementById('statusRight').textContent = `${data.compositions.length} composition(s)`;
+  } catch (err) {
+    console.error('Failed to load compositions:', err);
+  }
+}
+
+function renderCard(comp) {
+  const stemsHTML = comp.stems.map(stem => `
+    <div class="stem-row">
+      <span class="stem-color" style="background: ${STEM_COLORS[stem.name] || '#888'}"></span>
+      <span class="stem-name">${stem.name}</span>
+      <button class="stem-mute" onclick="toggleMute(this, '${comp.id}', '${stem.name}')" title="Mute">M</button>
+      <button class="stem-solo" onclick="toggleSolo(this, '${comp.id}', '${stem.name}')" title="Solo">S</button>
+      <input type="range" class="stem-volume" min="0" max="100" value="80"
+             onchange="setStemVolume('${comp.id}', '${stem.name}', this.value)">
+    </div>
+  `).join('');
+
+  const actionsHTML = [];
+  if (comp.rppUrl) {
+    actionsHTML.push(`<a class="action-btn" href="${comp.rppUrl}" download><span class="icon">&#9654;</span> Reaper .rpp</a>`);
+  }
+  if (comp.alsUrl) {
+    actionsHTML.push(`<a class="action-btn" href="${comp.alsUrl}" download><span class="icon">&#9654;</span> Ableton .als</a>`);
+  }
+  actionsHTML.push(`<a class="action-btn" href="${comp.audioUrl}" download><span class="icon">&#8615;</span> WAV Mix</a>`);
+
+  return `
+    <div class="composition-card" id="card-${comp.id}">
+      <div class="card-header">
+        <span class="card-title">${comp.id.split('_').slice(0, -1).join(' ')}</span>
+        <div class="card-meta">
+          <span class="badge badge-genre">${comp.genre || '?'}</span>
+          <span class="badge badge-key">${comp.key || '?'}</span>
+          <span class="badge badge-bpm">${comp.bpm || '?'} BPM</span>
+        </div>
+      </div>
+      <div class="card-player">
+        <div class="waveform-container" id="waveform-${comp.id}" onclick="seekAudio(event, '${comp.id}')">
+          <canvas class="waveform-canvas" id="canvas-${comp.id}"></canvas>
+          <div class="waveform-progress" id="progress-${comp.id}"></div>
+          <div class="waveform-time" id="time-${comp.id}">0:00 / 0:00</div>
+        </div>
+        <div class="player-controls">
+          <button class="play-btn" id="playbtn-${comp.id}" onclick="togglePlay('${comp.id}', '${comp.audioUrl}')">
+            &#9654;
+          </button>
+          <input type="range" class="volume-slider" min="0" max="100" value="80"
+                 onchange="setMasterVolume('${comp.id}', this.value)">
+          <span class="player-label">${comp.duration ? comp.duration.toFixed(1) + 's' : ''}</span>
+        </div>
+      </div>
+      ${comp.stems.length ? `
+        <div class="stems-section">
+          <div class="stems-title">Stems</div>
+          ${stemsHTML}
+        </div>
+      ` : ''}
+      <div class="card-actions">
+        ${actionsHTML.join('')}
+      </div>
+    </div>
+  `;
+}
+
+// ─── Audio playback ──────────────────────────────────────────
+function getAudio(id, url) {
+  if (!audioPlayers[id]) {
+    const audio = new Audio(url);
+    audio.addEventListener('timeupdate', () => updateProgress(id, audio));
+    audio.addEventListener('ended', () => {
+      document.getElementById(`playbtn-${id}`).innerHTML = '&#9654;';
+      activePlayers.delete(id);
+    });
+    audioPlayers[id] = audio;
+  }
+  return audioPlayers[id];
+}
+
+function togglePlay(id, url) {
+  const audio = getAudio(id, url);
+  const btn = document.getElementById(`playbtn-${id}`);
+
+  if (audio.paused) {
+    // Pause all others
+    for (const [otherId, otherAudio] of Object.entries(audioPlayers)) {
+      if (otherId !== id && !otherAudio.paused) {
+        otherAudio.pause();
+        document.getElementById(`playbtn-${otherId}`).innerHTML = '&#9654;';
+        activePlayers.delete(otherId);
+      }
+    }
+    audio.play();
+    btn.innerHTML = '&#9646;&#9646;';
+    activePlayers.add(id);
+    loadWaveform(id, url);
+  } else {
+    audio.pause();
+    btn.innerHTML = '&#9654;';
+    activePlayers.delete(id);
+  }
+}
+
+function updateProgress(id, audio) {
+  const progress = document.getElementById(`progress-${id}`);
+  const timeEl = document.getElementById(`time-${id}`);
+  if (!progress || !audio.duration) return;
+
+  const pct = (audio.currentTime / audio.duration) * 100;
+  progress.style.width = pct + '%';
+
+  const fmt = t => {
+    const m = Math.floor(t / 60);
+    const s = Math.floor(t % 60).toString().padStart(2, '0');
+    return `${m}:${s}`;
+  };
+  timeEl.textContent = `${fmt(audio.currentTime)} / ${fmt(audio.duration)}`;
+}
+
+function seekAudio(event, id) {
+  const audio = audioPlayers[id];
+  if (!audio || !audio.duration) return;
+
+  const rect = event.currentTarget.getBoundingClientRect();
+  const x = event.clientX - rect.left;
+  const pct = x / rect.width;
+  audio.currentTime = pct * audio.duration;
+}
+
+function setMasterVolume(id, value) {
+  const audio = audioPlayers[id];
+  if (audio) audio.volume = value / 100;
+}
+
+// ─── Waveform rendering ──────────────────────────────────────
+async function loadWaveform(id, url) {
+  const canvas = document.getElementById(`canvas-${id}`);
+  if (!canvas || canvas.dataset.loaded) return;
+
+  try {
+    const response = await fetch(url);
+    const arrayBuffer = await response.arrayBuffer();
+    const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    const audioBuffer = await audioCtx.decodeAudioData(arrayBuffer);
+    audioCtx.close();
+
+    drawWaveform(canvas, audioBuffer);
+    canvas.dataset.loaded = '1';
+  } catch (e) {
+    // Draw placeholder waveform
+    drawPlaceholderWaveform(canvas);
+  }
+}
+
+function drawWaveform(canvas, audioBuffer) {
+  const ctx = canvas.getContext('2d');
+  const dpr = window.devicePixelRatio || 1;
+  const width = canvas.clientWidth;
+  const height = canvas.clientHeight;
+
+  canvas.width = width * dpr;
+  canvas.height = height * dpr;
+  ctx.scale(dpr, dpr);
+
+  const data = audioBuffer.getChannelData(0);
+  const step = Math.ceil(data.length / width);
+  const amp = height / 2;
+
+  ctx.fillStyle = '#1e1e2e';
+  ctx.fillRect(0, 0, width, height);
+
+  ctx.beginPath();
+  ctx.strokeStyle = '#6366f1';
+  ctx.lineWidth = 1;
+
+  for (let i = 0; i < width; i++) {
+    let min = 1.0, max = -1.0;
+    for (let j = 0; j < step; j++) {
+      const datum = data[i * step + j] || 0;
+      if (datum < min) min = datum;
+      if (datum > max) max = datum;
+    }
+
+    ctx.moveTo(i, (1 + min) * amp);
+    ctx.lineTo(i, (1 + max) * amp);
+  }
+
+  ctx.stroke();
+}
+
+function drawPlaceholderWaveform(canvas) {
+  const ctx = canvas.getContext('2d');
+  const dpr = window.devicePixelRatio || 1;
+  const width = canvas.clientWidth;
+  const height = canvas.clientHeight;
+
+  canvas.width = width * dpr;
+  canvas.height = height * dpr;
+  ctx.scale(dpr, dpr);
+
+  ctx.fillStyle = '#1e1e2e';
+  ctx.fillRect(0, 0, width, height);
+
+  ctx.beginPath();
+  ctx.strokeStyle = '#2a2a3a';
+  ctx.lineWidth = 1;
+
+  for (let i = 0; i < width; i++) {
+    const v = Math.sin(i * 0.1) * Math.sin(i * 0.03) * height * 0.3;
+    ctx.moveTo(i, height / 2 - v);
+    ctx.lineTo(i, height / 2 + v);
+  }
+  ctx.stroke();
+}
+
+// ─── Stem controls (UI only - full mixer would need Web Audio API) ──
+function toggleMute(btn, compId, stemName) {
+  btn.classList.toggle('active');
+}
+
+function toggleSolo(btn, compId, stemName) {
+  btn.classList.toggle('active');
+}
+
+function setStemVolume(compId, stemName, value) {
+  // Would require Web Audio API stem mixer for real implementation
+}
+
+// ─── Load catalog ─────────────────────────────────────────────
+async function loadCatalog() {
+  try {
+    const res = await fetch('/api/catalog');
+    const data = await res.json();
+    const el = document.getElementById('catalogContent');
+
+    if (!data.summary || data.summary.totalSamples === 0) {
+      el.innerHTML = '<p style="font-size: 12px; color: var(--text-dim)">No samples. Run <code>npm run generate</code> first.</p>';
+      return;
+    }
+
+    let html = `<p style="font-size: 12px; margin-bottom: 12px;">${data.summary.totalSamples} samples</p>`;
+    html += '<div class="catalog-grid">';
+
+    for (const [type, count] of Object.entries(data.summary.byType)) {
+      html += `
+        <div class="catalog-item">
+          <div class="catalog-type" style="color: ${STEM_COLORS[type] || '#888'}">${type}</div>
+          <div>${count} samples</div>
+        </div>
+      `;
+    }
+
+    html += '</div>';
+
+    if (Object.keys(data.summary.byKey).length > 0) {
+      html += '<div class="section-title" style="margin-top: 16px;">Keys</div>';
+      html += '<div class="catalog-grid">';
+      for (const [key, count] of Object.entries(data.summary.byKey)) {
+        html += `<div class="catalog-item"><div class="catalog-type">${key}</div><div>${count}</div></div>`;
+      }
+      html += '</div>';
+    }
+
+    el.innerHTML = html;
+  } catch (err) {
+    document.getElementById('catalogContent').innerHTML =
+      `<p style="font-size: 12px; color: var(--red)">Error: ${err.message}</p>`;
+  }
+}
+
+// ─── Init ─────────────────────────────────────────────────────
+loadCompositions();
+loadCatalog();
+</script>
+</body>
+</html>

@@ -37,6 +37,8 @@ import {
 } from './generator.js';
 
 import { WavWriter } from './utils/wav-writer.js';
+import { MarkovMelody } from './composition/markov-melody.js';
+import { humanizePattern, humanizeVelocity, applySwing } from './composition/humanize.js';
 
 // ─── Song Structure Templates ─────────────────────────────────
 
@@ -96,11 +98,27 @@ export class Composer {
     this.genre = opts.genre || 'pop';
     this.structure = opts.structure || 'simple';
     this.catalog = opts.catalog || null;
+    this.humanize = opts.humanize !== false; // On by default
+    this.useMarkov = opts.useMarkov !== false; // On by default
 
     // Derived
     this.beatDuration = 60 / this.bpm;
     this.barDuration = this.beatDuration * 4; // 4/4 time
     this.stepDuration = this.barDuration / 16; // 16th note
+
+    // Initialize Markov melody generator
+    if (this.useMarkov) {
+      const scaleForGenre = this.genre === 'lofi' ? 'pentatonicMinor' :
+                            this.genre === 'edm' ? 'minor' :
+                            this.genre === 'hiphop' ? 'pentatonicMinor' :
+                            this.genre === 'blues' ? 'blues' : 'major';
+      this.markov = new MarkovMelody({
+        key: this.key,
+        scale: scaleForGenre,
+        style: this.genre === 'trap' ? 'hiphop' : (this.genre || 'pop'),
+        octave: 5,
+      });
+    }
   }
 
   /**
@@ -191,6 +209,7 @@ export class Composer {
 
   /**
    * Generate drum audio for a section.
+   * Uses humanization engine for velocity variation, swing, and ghost notes.
    */
   generateDrumSection(pattern, bars, intensity, sectionName) {
     const totalSteps = bars * 16;
@@ -220,14 +239,31 @@ export class Composer {
       // Pre-generate the hit sound
       const hitSound = sampleFn(1);
 
-      for (let step = 0; step < totalSteps; step++) {
-        const patternStep = step % 16;
-        const velocity = steps[patternStep] || 0;
+      if (this.humanize) {
+        // Humanized path: apply swing, velocity variation, ghost notes, micro-timing
+        for (let bar = 0; bar < bars; bar++) {
+          const barPattern = steps.slice(0, 16); // Get one bar pattern
+          const events = humanizePattern(barPattern, stepSamples, this.genre);
 
-        if (velocity > 0) {
-          const gain = velocity * intensity;
-          const offset = step * stepSamples;
-          WavWriter.overlay(buffer, hitSound, offset, gain);
+          for (const event of events) {
+            const globalOffset = bar * 16 * stepSamples + event.offset;
+            if (globalOffset >= 0 && globalOffset < totalSamples) {
+              const gain = event.velocity * intensity;
+              WavWriter.overlay(buffer, hitSound, Math.floor(globalOffset), gain);
+            }
+          }
+        }
+      } else {
+        // Original path: straight timing
+        for (let step = 0; step < totalSteps; step++) {
+          const patternStep = step % 16;
+          const velocity = steps[patternStep] || 0;
+
+          if (velocity > 0) {
+            const gain = velocity * intensity;
+            const offset = step * stepSamples;
+            WavWriter.overlay(buffer, hitSound, offset, gain);
+          }
         }
       }
 
@@ -313,40 +349,83 @@ export class Composer {
 
   /**
    * Generate a melody line for chorus/drop sections.
+   * Uses Markov chain melody generation when enabled.
    */
   generateMelodySection(progression, bars, intensity) {
     const barSamples = durationToSamples(this.barDuration);
     const totalSamples = bars * barSamples;
     const buffer = new Float32Array(totalSamples);
+    const stepSamples = durationToSamples(this.stepDuration);
 
-    const scale = getScale(this.key, 'pentatonicMajor'); // Pentatonic for safe melodies
-    const eighthSamples = durationToSamples(this.beatDuration / 2);
+    if (this.useMarkov && this.markov) {
+      // Markov chain melody: generates musically coherent phrases
+      const rhythmStyle = this.genre === 'lofi' ? 'legato' :
+                          this.genre === 'edm' ? 'staccato' :
+                          this.genre === 'hiphop' ? 'syncopated' : 'flowing';
 
-    // Generate a simple melodic phrase per bar
-    let prevNoteIdx = Math.floor(scale.length / 2); // Start in middle of scale
+      const contour = pick(['arch', 'wave', 'ascending', 'flat']);
+      const melody = this.markov.generateMelody(bars, {
+        rhythmStyle,
+        contour,
+        useMotifs: true,
+      });
 
-    for (let bar = 0; bar < bars; bar++) {
-      // 8 eighth notes per bar
-      for (let eighth = 0; eighth < 8; eighth++) {
-        // Melodic movement: mostly stepwise, sometimes skip
-        if (Math.random() > 0.3) { // 70% chance of playing a note
-          const step = pick([-2, -1, -1, 0, 1, 1, 2]);
-          prevNoteIdx = Math.max(0, Math.min(scale.length - 1, prevNoteIdx + step));
-          const noteName = `${scale[prevNoteIdx]}5`; // Melody octave
+      for (const event of melody) {
+        if (!event.note) continue; // Rest or tie
 
-          const noteAudio = generateSynth(noteName, {
-            duration: this.beatDuration * 0.4,
-            waveform: 'triangle',
-            gain: 0.3 * intensity,
-            attack: 0.01,
-            decay: 0.1,
-            sustain: 0.5,
-            release: 0.1,
-            filterCutoff: 3000 + 2000 * intensity,
-          });
+        const velocity = this.humanize
+          ? humanizeVelocity(event.velocity, event.stepIndex, { variation: 0.15 })
+          : event.velocity;
 
-          const offset = bar * barSamples + eighth * eighthSamples;
-          WavWriter.overlay(buffer, noteAudio, offset, 1.0);
+        // Apply swing timing if humanization is on
+        let timingOffset = 0;
+        if (this.humanize) {
+          timingOffset = applySwing(event.stepIndex, stepSamples, this.genre === 'lofi' ? 0.15 : 0.05);
+        }
+
+        const noteAudio = generateSynth(event.note, {
+          duration: this.stepDuration * 2, // 8th note duration
+          waveform: this.genre === 'edm' ? 'sawtooth' : 'triangle',
+          gain: 0.3 * intensity * velocity,
+          attack: 0.01,
+          decay: 0.1,
+          sustain: 0.5,
+          release: 0.1,
+          filterCutoff: 3000 + 2000 * intensity,
+        });
+
+        const offset = event.stepIndex * stepSamples + timingOffset;
+        if (offset >= 0 && offset < totalSamples) {
+          WavWriter.overlay(buffer, noteAudio, Math.floor(offset), 1.0);
+        }
+      }
+    } else {
+      // Fallback: original simple melody generation
+      const scale = getScale(this.key, 'pentatonicMajor');
+      const eighthSamples = durationToSamples(this.beatDuration / 2);
+      let prevNoteIdx = Math.floor(scale.length / 2);
+
+      for (let bar = 0; bar < bars; bar++) {
+        for (let eighth = 0; eighth < 8; eighth++) {
+          if (Math.random() > 0.3) {
+            const step = pick([-2, -1, -1, 0, 1, 1, 2]);
+            prevNoteIdx = Math.max(0, Math.min(scale.length - 1, prevNoteIdx + step));
+            const noteName = `${scale[prevNoteIdx]}5`;
+
+            const noteAudio = generateSynth(noteName, {
+              duration: this.beatDuration * 0.4,
+              waveform: 'triangle',
+              gain: 0.3 * intensity,
+              attack: 0.01,
+              decay: 0.1,
+              sustain: 0.5,
+              release: 0.1,
+              filterCutoff: 3000 + 2000 * intensity,
+            });
+
+            const offset = bar * barSamples + eighth * eighthSamples;
+            WavWriter.overlay(buffer, noteAudio, offset, 1.0);
+          }
         }
       }
     }

@@ -8,7 +8,8 @@
     "generate": "node src/index.js generate",
     "compose": "node src/index.js compose",
     "catalog": "node src/index.js catalog",
-    "demo": "node src/index.js demo"
+    "demo": "node src/index.js demo",
+    "ui": "node src/index.js ui"
   },
   "keywords": ["music", "samples", "ai", "composition", "daw", "reaper", "ableton"],
   "license": "MIT"

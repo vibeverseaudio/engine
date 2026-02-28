@@ -25,6 +25,8 @@ import {
   SAMPLE_RATE,
 } from './generator.js';
 import { NOTE_NAMES, getChord, pick } from './utils/music-theory.js';
+import { generateReaperProject } from './exporters/reaper-project.js';
+import { generateAbletonProject } from './exporters/ableton-project.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PROJECT_ROOT = join(__dirname, '..');
@@ -236,14 +238,36 @@ async function composeSong(opts = {}) {
   const stemsDir = join(OUTPUT_DIR, `${filename}_stems`);
   const stems = await mixer.exportStems(arrangement, stemsDir);
 
+  // Generate DAW project files
+  console.log('\n--- Generating DAW Project Files ---');
+
+  const rppPath = join(OUTPUT_DIR, `${filename}.rpp`);
+  const alsPath = join(OUTPUT_DIR, `${filename}.als`);
+
+  const dawOpts = {
+    stems,
+    bpm: composer.bpm,
+    sampleRate: SAMPLE_RATE,
+    duration: result.duration,
+    key: composer.key,
+    genre: composer.genre,
+  };
+
+  const rppResult = await generateReaperProject({ ...dawOpts, projectPath: rppPath });
+  console.log(`   Reaper project: ${rppResult.path} (${rppResult.tracks} tracks)`);
+
+  const alsResult = await generateAbletonProject({ ...dawOpts, projectPath: alsPath });
+  console.log(`   Ableton project: ${alsResult.path} (${alsResult.tracks} tracks)`);
+
   console.log(`\n=== Done! ===`);
   console.log(`Full mix:  ${result.path}`);
   console.log(`Stems dir: ${stemsDir}`);
   console.log(`Duration:  ${result.duration}s`);
-  console.log(`\nImport the full mix or individual stems into Reaper/Ableton.`);
-  console.log(`Stems are separated by instrument for easy mixing in your DAW.`);
+  console.log(`\nDAW Projects (pre-routed with stems):`);
+  console.log(`  Reaper:  ${rppPath}`);
+  console.log(`  Ableton: ${alsPath}`);
 
-  return { mix: result, stems, arrangement };
+  return { mix: result, stems, arrangement, rpp: rppResult, als: alsResult };
 }
 
 // ─── Catalog Command ──────────────────────────────────────────
@@ -304,10 +328,15 @@ async function demo() {
   console.log('║  Check the output/ directory for:                     ║');
   console.log('║  - Full WAV mixes (drag into any DAW)                 ║');
   console.log('║  - Stem folders (individual tracks for DAW mixing)    ║');
+  console.log('║  - .rpp files (open directly in Reaper)               ║');
+  console.log('║  - .als files (open directly in Ableton Live)         ║');
   console.log('║                                                       ║');
   console.log('║  Check the samples/ directory for:                    ║');
   console.log('║  - Cataloged samples organized by instrument type     ║');
   console.log('║  - catalog.json with full metadata                    ║');
+  console.log('║                                                       ║');
+  console.log('║  Start the Web UI:                                    ║');
+  console.log('║  - npm run ui                                         ║');
   console.log('╚═══════════════════════════════════════════════════════╝');
 }
 
@@ -332,12 +361,19 @@ switch (command) {
   case 'demo':
     demo().catch(console.error);
     break;
+  case 'ui': {
+    const { startServer } = await import('./web/server.js');
+    const port = process.argv[3] ? parseInt(process.argv[3]) : 3000;
+    startServer(port);
+    break;
+  }
   default:
     console.log('AI Music Samples - Commands:');
     console.log('  npm run generate          Generate sample library');
     console.log('  npm run compose           Compose a song');
     console.log('  npm run catalog           Show catalog contents');
     console.log('  npm run demo              Full demo pipeline');
+    console.log('  npm run ui               Start web UI');
     console.log('');
     console.log('  node src/index.js compose [key] [bpm] [genre]');
     console.log('  Example: node src/index.js compose C 120 lofi');

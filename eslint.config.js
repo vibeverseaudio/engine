@@ -25,6 +25,6 @@ export default [
     },
   },
   {
-    ignores: ['samples/', 'output/', 'node_modules/'],
+    ignores: ['samples/', 'output/', 'node_modules/', 'test/e2e/'],
   },
 ];

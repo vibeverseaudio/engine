@@ -14,7 +14,7 @@ import { writeFile, mkdir } from 'fs/promises';
 import { join, dirname } from 'path';
 import { WavWriter } from './utils/wav-writer.js';
 import { durationToSamples } from './utils/music-theory.js';
-import { monoReverb, stereoDelay, compressor, eq3Band } from './effects.js';
+import { monoReverb, stereoDelay, compressor, eq3Band, saturation, chorus, bitcrusher, sidechainCompress } from './effects.js';
 
 // Default mix levels per instrument type
 const DEFAULT_LEVELS = {
@@ -81,6 +81,8 @@ export class Mixer {
     this.channels = 2; // Stereo
     this.levels = { ...DEFAULT_LEVELS, ...opts.levels };
     this.masterGain = opts.masterGain || 0.85;
+    this.trackEffects = opts.trackEffects || {};   // { trackName: { compressor: {enabled,..}, saturation: {..}, ... } }
+    this.masterEffects = opts.masterEffects || {};  // { eq: {enabled,..}, compressor: {..} }
   }
 
   /**
@@ -138,24 +140,54 @@ export class Mixer {
     for (const [trackName, buffer] of Object.entries(trackBuffers)) {
       const sends = TRACK_SENDS[trackName] || { reverb: 0.15, delay: 0.1, eq: {} };
       const level = this.levels[trackName] || { gain: 0.5, pan: 0 };
+      const fx = this.trackEffects[trackName] || {};
 
-      // Per-track EQ
+      // Per-track EQ (can be disabled via fx.eq.enabled === false)
       let processed = buffer;
-      if (sends.eq && (sends.eq.lowGain || sends.eq.midGain || sends.eq.highGain)) {
+      if (fx.eq?.enabled === false) {
+        // Skip EQ
+      } else if (sends.eq && (sends.eq.lowGain || sends.eq.midGain || sends.eq.highGain)) {
         processed = eq3Band(buffer, sends.eq);
       }
 
-      // Add to reverb send bus
-      if (sends.reverb > 0) {
+      // Per-track compressor
+      if (fx.compressor?.enabled) {
+        processed = compressor(processed, fx.compressor);
+      }
+
+      // Per-track saturation
+      if (fx.saturation?.enabled) {
+        processed = saturation(processed, fx.saturation);
+      }
+
+      // Per-track chorus
+      if (fx.chorus?.enabled) {
+        processed = chorus(processed, fx.chorus);
+      }
+
+      // Per-track bitcrusher
+      if (fx.bitcrusher?.enabled) {
+        processed = bitcrusher(processed, fx.bitcrusher);
+      }
+
+      // Sidechain compression (duck against kick)
+      if (fx.sidechain?.enabled && trackBuffers.kick && trackName !== 'kick') {
+        processed = sidechainCompress(processed, trackBuffers.kick, fx.sidechain);
+      }
+
+      // Add to reverb send bus (can be disabled)
+      const reverbSend = fx.reverb?.enabled === false ? 0 : sends.reverb;
+      if (reverbSend > 0) {
         for (let i = 0; i < totalSamples; i++) {
-          reverbBus[i] += processed[i] * sends.reverb;
+          reverbBus[i] += processed[i] * reverbSend;
         }
       }
 
-      // Add to delay send bus
-      if (sends.delay > 0) {
+      // Add to delay send bus (can be disabled)
+      const delaySend = fx.delay?.enabled === false ? 0 : sends.delay;
+      if (delaySend > 0) {
         for (let i = 0; i < totalSamples; i++) {
-          delayBus[i] += processed[i] * sends.delay;
+          delayBus[i] += processed[i] * delaySend;
         }
       }
 

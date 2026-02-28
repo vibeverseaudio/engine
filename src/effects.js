@@ -370,4 +370,146 @@ export function eq3Band(input, params = {}) {
   return output;
 }
 
+// ─── Saturation / Drive ──────────────────────────────────────
+
+/**
+ * Tanh waveshaping saturation with wet/dry mix.
+ *
+ * @param {Float32Array} input - Audio buffer
+ * @param {Object} params
+ * @param {number} params.drive - Drive amount 1-10 (default 2)
+ * @param {number} params.mix - Wet/dry mix 0-1 (default 0.5)
+ * @returns {Float32Array}
+ */
+export function saturation(input, params = {}) {
+  const { drive = 2, mix = 0.5 } = params;
+  const len = input.length;
+  const output = new Float32Array(len);
+
+  for (let i = 0; i < len; i++) {
+    const wet = Math.tanh(input[i] * drive) / Math.tanh(drive);
+    output[i] = input[i] * (1 - mix) + wet * mix;
+  }
+  return output;
+}
+
+// ─── Chorus ──────────────────────────────────────────────────
+
+/**
+ * Chorus effect — modulated delay line with LFO.
+ *
+ * @param {Float32Array} input - Audio buffer
+ * @param {Object} params
+ * @param {number} params.rate - LFO rate in Hz (default 1.5)
+ * @param {number} params.depth - Depth in ms (default 3)
+ * @param {number} params.mix - Wet/dry mix 0-1 (default 0.5)
+ * @param {number} params.feedback - Feedback 0-0.9 (default 0.2)
+ * @returns {Float32Array}
+ */
+export function chorus(input, params = {}) {
+  const {
+    rate = 1.5,
+    depth = 3,
+    mix = 0.5,
+    feedback = 0.2,
+  } = params;
+
+  const len = input.length;
+  const output = new Float32Array(len);
+  const baseDelay = Math.floor(7 * SAMPLE_RATE / 1000); // 7ms base
+  const depthSamples = depth * SAMPLE_RATE / 1000;
+  const maxDelay = baseDelay + Math.ceil(depthSamples) + 2;
+  const delay = new DelayLine(maxDelay);
+  let lfoPhase = 0;
+  const lfoInc = TWO_PI * rate / SAMPLE_RATE;
+
+  for (let i = 0; i < len; i++) {
+    const lfoVal = Math.sin(lfoPhase) * depthSamples;
+    lfoPhase += lfoInc;
+    if (lfoPhase > TWO_PI) lfoPhase -= TWO_PI;
+
+    const delaySamples = baseDelay + lfoVal;
+    const wet = delay.readInterp(delaySamples);
+    delay.write(input[i] + wet * feedback);
+    output[i] = input[i] * (1 - mix) + wet * mix;
+  }
+  return output;
+}
+
+// ─── Bitcrusher ──────────────────────────────────────────────
+
+/**
+ * Bitcrusher — reduces bit depth and/or sample rate.
+ *
+ * @param {Float32Array} input - Audio buffer
+ * @param {Object} params
+ * @param {number} params.bits - Bit depth 1-16 (default 8)
+ * @param {number} params.rateReduction - Sample rate divisor 1-32 (default 1)
+ * @returns {Float32Array}
+ */
+export function bitcrusher(input, params = {}) {
+  const { bits = 8, rateReduction = 1 } = params;
+  const len = input.length;
+  const output = new Float32Array(len);
+  const levels = Math.pow(2, bits);
+  let holdSample = 0;
+  const step = Math.max(1, Math.floor(rateReduction));
+
+  for (let i = 0; i < len; i++) {
+    if (i % step === 0) {
+      // Quantize to reduced bit depth
+      holdSample = Math.round(input[i] * levels) / levels;
+    }
+    output[i] = holdSample;
+  }
+  return output;
+}
+
+// ─── Sidechain Compression ──────────────────────────────────
+
+/**
+ * Sidechain compression — ducks the signal based on a trigger envelope.
+ * Typically the trigger is a kick drum track.
+ *
+ * @param {Float32Array} input - Audio buffer to duck
+ * @param {Float32Array} trigger - Trigger signal (e.g. kick track)
+ * @param {Object} params
+ * @param {number} params.threshold - Trigger threshold 0-1 (default 0.1)
+ * @param {number} params.amount - Duck amount 0-1 (default 0.8)
+ * @param {number} params.attack - Attack time in ms (default 1)
+ * @param {number} params.release - Release time in ms (default 150)
+ * @returns {Float32Array}
+ */
+export function sidechainCompress(input, trigger, params = {}) {
+  const {
+    threshold = 0.1,
+    amount = 0.8,
+    attack = 1,
+    release = 150,
+  } = params;
+
+  const len = input.length;
+  const output = new Float32Array(len);
+  const attackCoeff = Math.exp(-1 / (attack * SAMPLE_RATE / 1000));
+  const releaseCoeff = Math.exp(-1 / (release * SAMPLE_RATE / 1000));
+  let envelope = 0;
+
+  for (let i = 0; i < len; i++) {
+    // Envelope follower on trigger
+    const trigLevel = Math.abs(trigger[i] || 0);
+    const coeff = trigLevel > envelope ? attackCoeff : releaseCoeff;
+    envelope = coeff * envelope + (1 - coeff) * trigLevel;
+
+    // Apply ducking when trigger exceeds threshold
+    let gain = 1.0;
+    if (envelope > threshold) {
+      const duckAmount = Math.min(1, (envelope - threshold) / (1 - threshold));
+      gain = 1.0 - duckAmount * amount;
+    }
+
+    output[i] = input[i] * gain;
+  }
+  return output;
+}
+
 export { SAMPLE_RATE };

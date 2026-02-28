@@ -2,4 +2,6 @@
 samples/*/
 samples/catalog.json
 output/
+kits/
 node_modules/
+test-results/

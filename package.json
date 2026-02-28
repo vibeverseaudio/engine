@@ -12,15 +12,26 @@
     "ui": "node src/index.js ui",
     "import": "node src/index.js import",
     "import:logic": "node src/index.js import-logic",
+    "stem-import": "node src/index.js stem-import",
     "lint": "eslint src/ test/",
     "lint:fix": "eslint src/ test/ --fix",
-    "test": "node --test 'test/**/*.test.js'",
-    "test:watch": "node --test --watch 'test/**/*.test.js'"
+    "test": "node --test 'test/*.test.js'",
+    "test:watch": "node --test --watch 'test/*.test.js'",
+    "test:e2e": "npx playwright test --config test/e2e/playwright.config.js"
   },
-  "keywords": ["music", "samples", "ai", "composition", "daw", "reaper", "ableton"],
+  "keywords": [
+    "music",
+    "samples",
+    "ai",
+    "composition",
+    "daw",
+    "reaper",
+    "ableton"
+  ],
   "license": "MIT",
   "devDependencies": {
     "@eslint/js": "^9.0.0",
+    "@playwright/test": "^1.58.2",
     "eslint": "^9.0.0"
   }
 }

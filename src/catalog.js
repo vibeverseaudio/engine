@@ -60,12 +60,25 @@ export class SampleCatalog {
       duration: sample.duration,
       source: sample.source || 'generated',
       filePath: sample.filePath,
+      features: sample.features || null, // Audio features (~25 dimensions)
       audioData: sample.audioData || null, // In-memory Float32Array (not persisted to JSON)
       createdAt: new Date().toISOString(),
     };
 
     this.samples.push(entry);
     return entry;
+  }
+
+  /**
+   * Update a sample's features by ID.
+   * @param {string} id
+   * @param {Object} features
+   */
+  updateFeatures(id, features) {
+    const sample = this.samples.find(s => s.id === id);
+    if (sample) {
+      sample.features = features;
+    }
   }
 
   /**

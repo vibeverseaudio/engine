@@ -16,13 +16,16 @@ npm run demo        # Full pipeline: generate + compose multiple genres
 npm run ui          # Start web UI on http://localhost:3000
 npm run import      # Import samples from Google Drive (default path)
 npm run import:logic # Import Logic Pro Quicksampler samples
+npm run stem-import # Import and slice stems (requires directory arg)
 npm run lint        # ESLint on src/ and test/
 npm run lint:fix    # ESLint with auto-fix
 npm test            # Run all tests (node:test runner)
 npm run test:watch  # Run tests in watch mode
+npm run test:e2e    # Run Playwright E2E tests against web UI
 ```
 
 Custom import path: `node src/index.js import /path/to/samples`
+Stem import: `node src/index.js stem-import /path/to/stems`
 
 ## Architecture
 
@@ -61,9 +64,39 @@ Exporters (exporters/reaper-project.js, exporters/ableton-project.js) — DAW pr
 - `import/filename-parser.js` — Extract BPM, key, type, tags from filenames and directory structure
 - `import/bulk-importer.js` — Recursive directory scanner, ZIP extraction, incremental import, progress reporting
 
+**Stem Engine** (`stem-engine/` — slices song stems into reusable samples):
+- `stem-engine/slicer.js` — Spectral flux onset detection → audio slicing with fade-in/out
+- `stem-engine/classifier.js` — Decision-tree instrument classification from audio features
+- `stem-engine/pattern-learner.js` — Arrangement analysis: section detection, instrument co-occurrence
+- `stem-engine/stem-importer.js` — Orchestrator: scan → decode → slice → classify → catalog
+
+**DSP Effects** (`effects.js`):
+- `plateReverb`/`monoReverb` — Dattorro plate reverb
+- `stereoDelay` — Ping-pong delay with feedback
+- `compressor` — Feed-forward RMS compressor
+- `eq3Band` — 3-band EQ (low/mid/high)
+- `saturation` — Tanh waveshaping
+- `chorus` — Modulated delay with LFO
+- `bitcrusher` — Bit depth and sample rate reduction
+- `sidechainCompress` — Envelope follower ducking
+
+**Sample Similarity** (`analysis/sample-similarity.js`):
+- Feature vector extraction (26 dimensions: MFCCs, spectral, amplitude, envelope, BPM, key)
+- Similarity scoring (weighted Euclidean distance)
+- Compatibility scoring (for mixing: MFCC closeness, spectral complementarity, key/BPM proximity)
+- `findSimilar`/`findCompatible` — ranked search across catalog
+
+**Kit Management** (`kits.js`):
+- Load/save/delete kits as JSON files in `kits/` directory
+- `autoGenerateKit` — compatibility-scored sample selection across track roles (kick, snare, hihat, clap, bass, pad, synth)
+
+**AI Bridge** (`ai-bridge.js`):
+- Proxy to local AI sample generation server (localhost:8000)
+- `checkAiServer`, `generateAiSample`, `generateAndCatalog`
+
 **Web layer** (`web/server.js` + `web/public/index.html`):
-- Zero-dependency HTTP server with REST API (`/api/catalog`, `/api/compose`, `/api/output`, `/api/audio/:file`)
-- Single-file browser UI with waveform visualization, playback, and stem controls
+- Zero-dependency HTTP server with REST API (`/api/catalog`, `/api/compose`, `/api/output`, `/api/audio/:file`, `/api/stem-import`, `/api/arrangements`, `/api/kits`, `/api/remix`, `/api/ai-status`, `/api/ai-generate`, `/api/output/:id` DELETE/PATCH)
+- Single-file browser UI with Compose, Samples, and Stems tabs (waveform visualization, playback, stem controls, kit management, effects grid, AI sample generator panel)
 
 ## Key Conventions
 
@@ -72,6 +105,19 @@ Exporters (exporters/reaper-project.js, exporters/ableton-project.js) — DAW pr
 - **Sample rate**: 44100 Hz (constant in generator.js)
 - **Audio data**: Float32Array buffers throughout the pipeline, converted to 16-bit PCM only at WAV export
 - **Output directories**: `samples/` for generated sample library, `output/` for compositions (both gitignored)
+
+## Testing
+
+- **151 total tests**: 69 unit + 82 integration/E2E
+- **Integration tests** (`test/*.test.js`): `node:test` + `assert/strict`, no mock libraries
+  - `effects.test.js` — saturation, chorus, bitcrusher, sidechain (18 tests)
+  - `ai-bridge.test.js` — server availability check (3 tests)
+  - `sample-similarity.test.js` — feature vectors, similarity, compatibility (18 tests)
+  - `kits.test.js` — load/save/delete/auto-generate kits (14 tests)
+  - `mixer-effects.test.js` — per-track effects pipeline, WAV/stem export (14 tests)
+  - `server-api.test.js` — HTTP API endpoints on port 3456 (14 tests)
+- **E2E tests** (`test/e2e/ui.test.js`): Playwright, 31 browser tests
+- **Fixture pattern**: temp dirs in `test/.fixtures/<name>/` cleaned up with `before()/after()`
 
 ## Samples Path
 

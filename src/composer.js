@@ -35,6 +35,7 @@ import { WavWriter } from './utils/wav-writer.js';
 import { MarkovMelody } from './composition/markov-melody.js';
 import { humanizePattern, humanizeVelocity, applySwing } from './composition/humanize.js';
 import { loadSampleAudio, transposeSample, fitToLength, normalizeSample, clearCache } from './sample-loader.js';
+import { similarity } from './analysis/sample-similarity.js';
 
 // ─── Song Structure Templates ─────────────────────────────────
 
@@ -98,6 +99,8 @@ export class Composer {
     this.useMarkov = opts.useMarkov !== false; // On by default
     this.sampleSelections = opts.sampleSelections || {};
     this.useCatalogSamples = opts.useCatalogSamples !== false;
+    this.kit = opts.kit || null;          // Kit object with slots
+    this.drift = opts.drift ?? 1.0;       // 0 = kit only, 1 = full random
     this._resolvedSamples = {};
 
     // Derived
@@ -146,10 +149,37 @@ export class Composer {
 
     const loadTasks = trackTypes.map(async (trackType) => {
       const selectedId = this.sampleSelections[trackType];
+      const kitSampleId = this.kit?.slots?.[trackType];
 
       let sample;
       if (selectedId) {
+        // Explicit user selection always wins
         sample = this.catalog.samples.find(s => s.id === selectedId);
+      } else if (kitSampleId && this.drift < 1.0) {
+        // Kit + drift: decide whether to use kit sample or explore
+        const kitSample = this.catalog.samples.find(s => s.id === kitSampleId);
+        if (kitSample && Math.random() > this.drift) {
+          // Use kit sample directly
+          sample = kitSample;
+        } else if (kitSample) {
+          // Drift: pick from neighbors by similarity to kit sample
+          const aliases = TYPE_ALIASES[trackType] || [trackType];
+          const candidates = imported.filter(s => aliases.includes(s.type) && s.id !== kitSampleId);
+          if (candidates.length > 0) {
+            // Score by similarity to kit sample (lower = more similar)
+            const scored = candidates.map(s => ({
+              sample: s,
+              score: similarity(kitSample, s),
+            }));
+            scored.sort((a, b) => a.score - b.score);
+            // Pick from the top candidates proportional to drift
+            const poolSize = Math.max(1, Math.ceil(scored.length * this.drift));
+            const pool = scored.slice(0, poolSize);
+            sample = pick(pool).sample;
+          } else {
+            sample = kitSample;
+          }
+        }
       } else {
         // Auto-select: find candidates matching type aliases, prefer key/bpm compatibility
         const aliases = TYPE_ALIASES[trackType] || [trackType];

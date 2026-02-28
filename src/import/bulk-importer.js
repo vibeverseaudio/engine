@@ -220,6 +220,23 @@ export async function bulkImport(sourceDir, {
       // Format key with mode suffix for display
       const keyDisplay = key ? (mode === 'minor' ? `${key}m` : key) : null;
 
+      // Build features object for similarity scoring
+      const features = {
+        rms: analysisResult.rms,
+        peak: analysisResult.peak,
+        crestFactor: analysisResult.crestFactor,
+        zeroCrossingRate: analysisResult.zeroCrossingRate,
+        spectralCentroid: analysisResult.spectralCentroid,
+        spectralRolloff: analysisResult.spectralRolloff,
+        spectralFlatness: analysisResult.spectralFlatness,
+        spectralBandwidth: analysisResult.spectralBandwidth,
+        attackTime: analysisResult.attackTime,
+        decayTime: analysisResult.decayTime,
+        sustainLevel: analysisResult.sustainLevel,
+        mfccMean: analysisResult.mfccMean,
+        mfccVariance: analysisResult.mfccVariance,
+      };
+
       catalog.add({
         name: filenameMeta.name,
         key: key,
@@ -234,6 +251,7 @@ export async function bulkImport(sourceDir, {
         bpmConfidence: analysisResult.bpmConfidence || 0,
         classification: classification,
         spectralCentroid: analysisResult.spectralCentroid || null,
+        features: features,
       });
 
       imported++;

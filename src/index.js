@@ -10,7 +10,7 @@
  *   demo      - Full pipeline: generate samples, compose, mix, export
  */
 
-import { writeFile, mkdir } from 'fs/promises';
+import { readFile, writeFile, mkdir } from 'fs/promises';
 import { join } from 'path';
 import { fileURLToPath } from 'url';
 import { dirname } from 'path';
@@ -217,6 +217,9 @@ async function composeSong(opts = {}) {
     catalog,
   });
 
+  // Load catalog samples
+  await composer.resolveSamples();
+
   // Compose the arrangement
   const arrangement = composer.compose();
 
@@ -351,6 +354,50 @@ async function importSamples(sourceDir) {
   await bulkImport(dir, { catalogDir: SAMPLES_DIR });
 }
 
+// ─── Reanalyze Command ────────────────────────────────────────
+
+async function reanalyze() {
+  const { extractFeatures } = await import('./analysis/audio-features.js');
+  const { decodeWav } = await import('./utils/wav-reader.js');
+
+  console.log('\n=== Reanalyze: Updating feature vectors ===\n');
+
+  const catalog = new SampleCatalog(SAMPLES_DIR);
+  await catalog.load();
+
+  let updated = 0;
+  let skipped = 0;
+  let errors = 0;
+
+  for (const sample of catalog.samples) {
+    if (!sample.filePath) { skipped++; continue; }
+
+    try {
+      const buffer = await readFile(sample.filePath);
+      const { samples: audioData, sampleRate } = decodeWav(buffer);
+      const features = extractFeatures(audioData, sampleRate);
+
+      // Keep only the feature dimensions, not classification/duration (stored separately)
+      delete features.classification;
+      delete features.duration;
+      catalog.updateFeatures(sample.id, features);
+      updated++;
+
+      if (updated % 50 === 0) {
+        console.log(`  Processed ${updated} samples...`);
+      }
+    } catch (err) {
+      console.warn(`  Warning: Failed to analyze ${sample.name}: ${err.message}`);
+      errors++;
+    }
+  }
+
+  await catalog.save();
+
+  console.log(`\nDone: ${updated} updated, ${skipped} skipped, ${errors} errors`);
+  console.log(`Catalog saved to: ${catalog.indexPath}`);
+}
+
 // ─── CLI Router ───────────────────────────────────────────────
 
 const command = process.argv[2] || 'demo';
@@ -378,6 +425,19 @@ switch (command) {
   case 'import-logic':
     importSamples(LOGIC_QUICKSAMPLER).catch(console.error);
     break;
+  case 'stem-import': {
+    const { importStems } = await import('./stem-engine/stem-importer.js');
+    const stemSrc = process.argv[3];
+    if (!stemSrc) {
+      console.error('Usage: node src/index.js stem-import <directory>');
+      process.exit(1);
+    }
+    await importStems(stemSrc, { catalogDir: SAMPLES_DIR });
+    break;
+  }
+  case 'reanalyze':
+    reanalyze().catch(console.error);
+    break;
   case 'ui': {
     const { startServer } = await import('./web/server.js');
     const port = process.argv[3] ? parseInt(process.argv[3]) : 3000;
@@ -393,8 +453,11 @@ switch (command) {
     console.log('  npm run import            Import samples from Google Drive');
     console.log('  npm run import:logic      Import Logic Pro Quicksampler samples');
     console.log('  npm run ui               Start web UI');
+    console.log('  npm run stem-import      Import and slice stems');
+    console.log('  node src/index.js reanalyze  Re-extract audio features for all catalog entries');
     console.log('');
     console.log('  node src/index.js compose [key] [bpm] [genre]');
     console.log('  node src/index.js import [directory]');
+    console.log('  node src/index.js stem-import <directory>');
     console.log('  Example: node src/index.js compose C 120 lofi');
 }

@@ -57,7 +57,7 @@
     /* Main layout */
     main {
       display: grid;
-      grid-template-columns: 340px 1fr;
+      grid-template-columns: 360px 1fr;
       min-height: calc(100vh - 57px);
     }
 
@@ -65,12 +65,13 @@
       main { grid-template-columns: 1fr; }
     }
 
-    /* Sidebar - Compose panel */
+    /* Sidebar */
     .sidebar {
       background: var(--surface);
       border-right: 1px solid var(--border);
       padding: 20px;
       overflow-y: auto;
+      max-height: calc(100vh - 57px);
     }
 
     .section-title {
@@ -94,7 +95,7 @@
       margin-bottom: 6px;
     }
 
-    select, input[type="number"] {
+    select, input[type="number"], input[type="text"] {
       width: 100%;
       background: var(--surface2);
       border: 1px solid var(--border);
@@ -209,6 +210,7 @@
     .content {
       padding: 20px;
       overflow-y: auto;
+      max-height: calc(100vh - 57px);
     }
 
     /* Composition cards */
@@ -239,6 +241,51 @@
     .card-title {
       font-size: 14px;
       font-weight: 600;
+      cursor: pointer;
+      padding: 2px 4px;
+      border-radius: 4px;
+      border: 1px solid transparent;
+      transition: all 0.2s;
+    }
+
+    .card-title:hover {
+      border-color: var(--border);
+      background: var(--surface2);
+    }
+
+    .card-title-input {
+      font-size: 14px;
+      font-weight: 600;
+      font-family: inherit;
+      background: var(--surface2);
+      border: 1px solid var(--accent);
+      color: var(--text);
+      padding: 2px 4px;
+      border-radius: 4px;
+      outline: none;
+      width: 200px;
+    }
+
+    .card-delete {
+      width: 28px;
+      height: 28px;
+      background: transparent;
+      border: 1px solid var(--border);
+      color: var(--text-dim);
+      font-size: 14px;
+      border-radius: 4px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: all 0.2s;
+      flex-shrink: 0;
+    }
+
+    .card-delete:hover {
+      border-color: var(--red);
+      color: var(--red);
+      background: rgba(239,68,68,0.1);
     }
 
     .card-meta {
@@ -256,6 +303,8 @@
     .badge-genre { background: rgba(99,102,241,0.2); color: var(--accent); }
     .badge-key { background: rgba(34,197,94,0.2); color: var(--green); }
     .badge-bpm { background: rgba(245,158,11,0.2); color: var(--orange); }
+    .badge-type { background: rgba(6,182,212,0.2); color: var(--cyan); }
+    .badge-source { background: rgba(236,72,153,0.15); color: var(--pink); }
 
     /* Waveform and player */
     .card-player {
@@ -320,6 +369,25 @@
 
     .play-btn:hover { background: #5558e6; }
 
+    .play-btn-sm {
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      font-size: 11px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: all 0.2s;
+      flex-shrink: 0;
+    }
+
+    .play-btn-sm:hover { border-color: var(--accent); background: rgba(99,102,241,0.1); }
+    .play-btn-sm.playing { background: var(--accent); border-color: var(--accent); color: white; }
+
     .volume-slider {
       width: 80px;
       accent-color: var(--accent);
@@ -358,9 +426,19 @@
       font-size: 12px;
       width: 70px;
       flex-shrink: 0;
+      font-weight: 600;
     }
 
-    .stem-mute {
+    .stem-sample-name {
+      font-size: 10px;
+      color: var(--text-dim);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 120px;
+    }
+
+    .stem-mute, .stem-solo {
       width: 28px;
       height: 22px;
       border: 1px solid var(--border);
@@ -373,30 +451,8 @@
       transition: all 0.2s;
     }
 
-    .stem-mute.active {
-      background: var(--red);
-      border-color: var(--red);
-      color: white;
-    }
-
-    .stem-solo {
-      width: 28px;
-      height: 22px;
-      border: 1px solid var(--border);
-      background: transparent;
-      color: var(--text-dim);
-      font-size: 9px;
-      font-family: inherit;
-      border-radius: 3px;
-      cursor: pointer;
-      transition: all 0.2s;
-    }
-
-    .stem-solo.active {
-      background: var(--orange);
-      border-color: var(--orange);
-      color: white;
-    }
+    .stem-mute.active { background: var(--red); border-color: var(--red); color: white; }
+    .stem-solo.active { background: var(--orange); border-color: var(--orange); color: white; }
 
     .stem-volume {
       flex: 1;
@@ -409,6 +465,21 @@
       border-radius: 50%;
       flex-shrink: 0;
     }
+
+    .stem-swap {
+      padding: 2px 8px;
+      background: transparent;
+      border: 1px solid var(--border);
+      color: var(--text-dim);
+      font-size: 10px;
+      font-family: inherit;
+      border-radius: 3px;
+      cursor: pointer;
+      transition: all 0.2s;
+      flex-shrink: 0;
+    }
+
+    .stem-swap:hover { border-color: var(--cyan); color: var(--cyan); }
 
     /* DAW export buttons */
     .card-actions {
@@ -458,37 +529,6 @@
     .empty-state p {
       font-size: 13px;
       line-height: 1.5;
-    }
-
-    /* Catalog section */
-    .catalog-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
-      gap: 8px;
-      margin-top: 12px;
-    }
-
-    .catalog-item {
-      background: var(--surface2);
-      border: 1px solid var(--border);
-      border-radius: 6px;
-      padding: 10px;
-      font-size: 11px;
-      cursor: pointer;
-      transition: all 0.2s;
-    }
-
-    .catalog-item:hover {
-      border-color: var(--accent);
-      background: rgba(99,102,241,0.08);
-    }
-
-    .catalog-type {
-      font-weight: 600;
-      text-transform: uppercase;
-      font-size: 10px;
-      letter-spacing: 1px;
-      margin-bottom: 4px;
     }
 
     /* Status bar */
@@ -553,14 +593,361 @@
 
     .tab-content { display: none; }
     .tab-content.active { display: block; }
+
+    /* ─── Sample Browser Styles ─────────────────────────────── */
+    .filter-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+
+    .filter-row-full {
+      margin-bottom: 10px;
+    }
+
+    .filter-row-full input {
+      width: 100%;
+    }
+
+    .bpm-range {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+    }
+
+    .bpm-range input {
+      width: 70px;
+    }
+
+    .bpm-range span {
+      font-size: 11px;
+      color: var(--text-dim);
+    }
+
+    .sample-results-header {
+      font-size: 11px;
+      color: var(--text-dim);
+      margin-bottom: 8px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .sample-list {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      max-height: calc(100vh - 420px);
+      overflow-y: auto;
+      padding-right: 4px;
+    }
+
+    .sample-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 10px;
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      transition: all 0.2s;
+      cursor: default;
+    }
+
+    .sample-item:hover {
+      border-color: var(--accent);
+      background: rgba(99,102,241,0.06);
+    }
+
+    .sample-item.swap-highlight {
+      border-color: var(--cyan);
+      background: rgba(6,182,212,0.08);
+    }
+
+    .sample-info {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .sample-name {
+      font-size: 12px;
+      font-weight: 500;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .sample-meta {
+      font-size: 10px;
+      color: var(--text-dim);
+      margin-top: 2px;
+    }
+
+    .sample-meta .badge {
+      font-size: 9px;
+      padding: 1px 5px;
+      margin-right: 4px;
+    }
+
+    .use-btn {
+      padding: 4px 10px;
+      background: transparent;
+      border: 1px solid var(--border);
+      color: var(--text-dim);
+      font-family: inherit;
+      font-size: 10px;
+      border-radius: 4px;
+      cursor: pointer;
+      transition: all 0.2s;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .use-btn:hover { border-color: var(--green); color: var(--green); }
+
+    /* ─── Selected Samples Panel ────────────────────────────── */
+    .selections-panel {
+      margin-top: 16px;
+    }
+
+    .selection-slot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 6px 0;
+      border-bottom: 1px solid rgba(42,42,58,0.5);
+      font-size: 12px;
+    }
+
+    .selection-slot:last-child { border-bottom: none; }
+
+    .slot-label {
+      width: 60px;
+      color: var(--text-dim);
+      flex-shrink: 0;
+    }
+
+    .slot-value {
+      flex: 1;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      margin: 0 8px;
+      color: var(--text);
+    }
+
+    .slot-value.auto {
+      color: var(--text-dim);
+      font-style: italic;
+    }
+
+    .slot-clear {
+      width: 20px;
+      height: 20px;
+      background: transparent;
+      border: 1px solid var(--border);
+      color: var(--text-dim);
+      font-size: 12px;
+      line-height: 1;
+      border-radius: 3px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      transition: all 0.2s;
+    }
+
+    .slot-clear:hover { border-color: var(--red); color: var(--red); }
+
+    /* Swap target banner */
+    .swap-banner {
+      display: none;
+      background: rgba(6,182,212,0.15);
+      border: 1px solid var(--cyan);
+      border-radius: 6px;
+      padding: 8px 12px;
+      margin-bottom: 10px;
+      font-size: 11px;
+      color: var(--cyan);
+    }
+
+    .swap-banner.active { display: flex; align-items: center; justify-content: space-between; }
+
+    .swap-cancel {
+      background: transparent;
+      border: 1px solid var(--cyan);
+      color: var(--cyan);
+      font-family: inherit;
+      font-size: 10px;
+      padding: 2px 8px;
+      border-radius: 3px;
+      cursor: pointer;
+    }
+
+    /* ─── Sample Table (right panel) ─────────────────────────── */
+    .sample-browser { display: none; }
+    .sample-browser.active { display: block; }
+
+    .sample-table-wrap {
+      overflow-x: auto;
+    }
+
+    .sample-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12px;
+    }
+
+    .sample-table thead { position: sticky; top: 0; z-index: 1; }
+
+    .sample-table th {
+      text-align: left;
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 1.5px;
+      color: var(--text-dim);
+      padding: 8px 10px;
+      border-bottom: 1px solid var(--border);
+      background: var(--bg);
+      font-weight: 500;
+      white-space: nowrap;
+    }
+
+    .sample-table td {
+      padding: 7px 10px;
+      border-bottom: 1px solid rgba(42,42,58,0.4);
+      white-space: nowrap;
+      vertical-align: middle;
+    }
+
+    .sample-table tr:hover td {
+      background: rgba(99,102,241,0.06);
+    }
+
+    .sample-table .sample-name-cell {
+      max-width: 260px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      font-weight: 500;
+    }
+
+    .sample-table .tags-cell {
+      max-width: 180px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      font-size: 10px;
+      color: var(--text-dim);
+    }
+
+    .sample-table-empty {
+      text-align: center;
+      padding: 60px 20px;
+      color: var(--text-dim);
+      font-size: 13px;
+    }
+
+    .sample-table-footer {
+      font-size: 11px;
+      color: var(--text-dim);
+      text-align: center;
+      padding: 10px;
+    }
+
+    .sample-table .duration-suffix {
+      font-size: 10px;
+      color: var(--text-dim);
+      margin-left: 4px;
+    }
+
+    .sample-table .detail-badges {
+      display: flex;
+      gap: 3px;
+      flex-wrap: nowrap;
+    }
+
+    .sample-table .info-cell {
+      font-size: 10px;
+      color: var(--text-dim);
+      max-width: 160px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .fx-toggle {
+      width: 22px;
+      height: 18px;
+      border: 1px solid var(--border);
+      background: transparent;
+      color: var(--text-dim);
+      font-size: 8px;
+      font-family: inherit;
+      border-radius: 2px;
+      cursor: pointer;
+      transition: all 0.15s;
+      padding: 0;
+    }
+
+    .fx-toggle.on {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: white;
+    }
+
+    .fx-toggle:hover {
+      border-color: var(--accent);
+    }
+
+    /* AI Generator panel */
+    .ai-status-dot {
+      display: inline-block;
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      margin-right: 6px;
+    }
+
+    .ai-status-dot.online { background: var(--green); }
+    .ai-status-dot.offline { background: var(--red); }
+
+    .ai-panel-offline {
+      font-size: 11px;
+      color: var(--text-dim);
+      padding: 12px;
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      line-height: 1.6;
+    }
+
+    .ai-panel-offline code {
+      background: rgba(99,102,241,0.15);
+      padding: 2px 5px;
+      border-radius: 3px;
+      font-size: 10px;
+    }
+
+    .ai-model-select {
+      width: 100%;
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      font-family: inherit;
+      font-size: 12px;
+      padding: 8px 10px;
+      border-radius: 6px;
+    }
   </style>
 </head>
 <body>
 
 <header>
   <div class="logo">AI MUSIC <span>SAMPLES</span></div>
-  <div style="font-size: 12px; color: var(--text-dim)">
-    <span class="status-dot"></span>Engine Ready
+  <div style="font-size: 12px; color: var(--text-dim); display: flex; align-items: center; gap: 16px;">
+    <span><span class="status-dot"></span>Engine Ready</span>
+    <span id="aiHeaderStatus"><span class="ai-status-dot offline"></span>AI Server</span>
   </div>
 </header>
 
@@ -568,7 +955,8 @@
   <div class="sidebar">
     <div class="tab-bar">
       <button class="tab-btn active" data-tab="compose">Compose</button>
-      <button class="tab-btn" data-tab="catalog">Catalog</button>
+      <button class="tab-btn" data-tab="samples">Samples</button>
+      <button class="tab-btn" data-tab="stems">Stems</button>
     </div>
 
     <!-- Compose Tab -->
@@ -642,6 +1030,113 @@
         </label>
       </div>
 
+      <!-- AI Sample Generator -->
+      <div class="section-title" style="margin-top: 20px;">
+        AI Sample Generator
+        <span id="aiStatusBadge" style="float: right; font-size: 9px; text-transform: none; letter-spacing: 0;">
+          <span class="ai-status-dot offline" id="aiPanelDot"></span>
+          <span id="aiPanelStatusText">Offline</span>
+        </span>
+      </div>
+
+      <div id="aiPanelOffline" class="ai-panel-offline">
+        AI server not connected. Start it with:<br>
+        <code>cd ai-sample-server && uvicorn server:app</code>
+      </div>
+
+      <div id="aiPanelOnline" style="display: none;">
+        <div class="form-group">
+          <label>Model</label>
+          <select id="aiModel" class="ai-model-select">
+            <option value="stable-audio">Stable Audio Open (Apache 2.0)</option>
+          </select>
+        </div>
+
+        <div class="form-group">
+          <label>Prompt</label>
+          <input type="text" id="aiPrompt" placeholder="e.g. warm analog pad, C minor">
+        </div>
+
+        <div class="form-group">
+          <label>Type</label>
+          <select id="aiType">
+            <option value="one-shot">One-Shot</option>
+            <option value="loop">Loop</option>
+          </select>
+        </div>
+
+        <div class="form-group">
+          <label>Duration <span id="aiDurValue" style="color: var(--accent);">5s</span></label>
+          <input type="range" id="aiDuration" min="1" max="30" value="5"
+                 style="width: 100%; accent-color: var(--accent);"
+                 oninput="document.getElementById('aiDurValue').textContent = this.value + 's'">
+        </div>
+
+        <button class="compose-btn" id="aiGenerateBtn" onclick="aiGenerate()" style="margin-top: 0;">
+          Generate AI Sample
+        </button>
+
+        <div id="aiGenStatus" style="font-size: 11px; color: var(--text-dim); margin-top: 8px; text-align: center;"></div>
+      </div>
+
+      <!-- Kit Selection -->
+      <div class="section-title" style="margin-top: 20px;">Sample Kit</div>
+
+      <div class="form-group">
+        <label>Kit</label>
+        <select id="kitSelect" onchange="onKitSelected()">
+          <option value="">None (Auto-select)</option>
+        </select>
+      </div>
+
+      <div class="form-group">
+        <label>Drift <span id="driftValue" style="color: var(--accent);">100%</span></label>
+        <input type="range" id="driftSlider" min="0" max="100" value="100"
+               style="width: 100%; accent-color: var(--accent);"
+               oninput="document.getElementById('driftValue').textContent = this.value + '%'">
+        <div style="display: flex; justify-content: space-between; font-size: 10px; color: var(--text-dim);">
+          <span>Kit Only</span><span>Explore</span>
+        </div>
+      </div>
+
+      <div style="display: flex; gap: 6px; margin-bottom: 8px;">
+        <button class="compose-btn" style="flex: 1; padding: 8px; font-size: 11px; margin-top: 0;" onclick="autoGenerateKit()">
+          Auto-Generate Kit
+        </button>
+        <button class="compose-btn" style="flex: 1; padding: 8px; font-size: 11px; margin-top: 0; background: var(--surface2); border: 1px solid var(--border); color: var(--text);" onclick="saveCurrentAsKit()">
+          Save as Kit
+        </button>
+      </div>
+
+      <div id="kitStatus" style="font-size: 11px; color: var(--text-dim); text-align: center; margin-bottom: 8px;"></div>
+
+      <!-- Selected Samples Panel -->
+      <div class="selections-panel">
+        <div class="section-title" style="margin-top: 20px;">Selected Samples</div>
+        <div id="selectionsContent"></div>
+      </div>
+
+      <!-- Track Effects Grid -->
+      <div class="section-title" style="margin-top: 20px;">Track Effects</div>
+      <div id="trackEffectsGrid" style="font-size: 10px; overflow-x: auto;">
+        <table style="width: 100%; border-collapse: collapse;">
+          <thead>
+            <tr style="color: var(--text-dim);">
+              <th style="text-align: left; padding: 2px 4px;">Track</th>
+              <th style="padding: 2px 4px;" title="Reverb">R</th>
+              <th style="padding: 2px 4px;" title="Delay">D</th>
+              <th style="padding: 2px 4px;" title="EQ">E</th>
+              <th style="padding: 2px 4px;" title="Compressor">C</th>
+              <th style="padding: 2px 4px;" title="Saturation">S</th>
+              <th style="padding: 2px 4px;" title="Chorus">Ch</th>
+              <th style="padding: 2px 4px;" title="Bitcrusher">B</th>
+              <th style="padding: 2px 4px;" title="Sidechain">SC</th>
+            </tr>
+          </thead>
+          <tbody id="effectsTableBody"></tbody>
+        </table>
+      </div>
+
       <button class="compose-btn" id="composeBtn" onclick="compose()">
         Generate Track
       </button>
@@ -649,10 +1144,72 @@
       <div id="composeStatus" style="font-size: 11px; color: var(--text-dim); margin-top: 8px; text-align: center;"></div>
     </div>
 
-    <!-- Catalog Tab -->
-    <div id="tab-catalog" class="tab-content">
-      <div class="section-title">Sample Library</div>
-      <div id="catalogContent">Loading...</div>
+    <!-- Samples Tab -->
+    <div id="tab-samples" class="tab-content">
+      <div class="section-title">Sample Browser</div>
+
+      <div id="swapBanner" class="swap-banner">
+        <span>Pick a sample for: <strong id="swapSlotName"></strong></span>
+        <button class="swap-cancel" onclick="cancelSwap()">Cancel</button>
+      </div>
+
+      <div class="filter-row-full">
+        <input type="text" id="sampleSearch" placeholder="Search samples..." oninput="filterSamples()">
+      </div>
+
+      <div class="filter-row">
+        <select id="filterType" onchange="filterSamples()">
+          <option value="">All Types</option>
+        </select>
+        <select id="filterKey" onchange="filterSamples()">
+          <option value="">All Keys</option>
+        </select>
+      </div>
+
+      <div class="filter-row">
+        <div class="bpm-range">
+          <input type="number" id="filterBpmMin" placeholder="Min" min="0" max="300" oninput="filterSamples()">
+          <span>-</span>
+          <input type="number" id="filterBpmMax" placeholder="Max" min="0" max="300" oninput="filterSamples()">
+        </div>
+      </div>
+
+      <div class="sample-results-header">
+        <span id="sampleCount">Loading...</span>
+        <span id="sampleSource" style="font-size: 10px;"></span>
+      </div>
+    </div>
+
+    <!-- Stems Tab -->
+    <div id="tab-stems" class="tab-content">
+      <div class="section-title">Stem Import</div>
+
+      <div class="form-group">
+        <label>Stems Directory</label>
+        <input type="text" id="stemDir" placeholder="/path/to/stems">
+      </div>
+
+      <div class="form-group">
+        <label>Sensitivity</label>
+        <input type="range" id="stemSensitivity" min="0" max="100" value="50"
+               style="width: 100%; accent-color: var(--accent);">
+        <div style="display: flex; justify-content: space-between; font-size: 10px; color: var(--text-dim);">
+          <span>Fewer slices</span><span>More slices</span>
+        </div>
+      </div>
+
+      <button class="compose-btn" id="stemImportBtn" onclick="importStems()">
+        Import Stems
+      </button>
+
+      <div id="stemStatus" style="font-size: 11px; color: var(--text-dim); margin-top: 8px; text-align: center;"></div>
+
+      <div id="stemResults" style="margin-top: 16px;"></div>
+
+      <div id="arrangementSection" style="margin-top: 20px; display: none;">
+        <div class="section-title">Arrangement Analysis</div>
+        <div id="arrangementDetails"></div>
+      </div>
     </div>
   </div>
 
@@ -663,6 +1220,7 @@
         <p>Use the controls on the left to generate<br>your first AI-composed track.</p>
       </div>
     </div>
+    <div id="sampleBrowser" class="sample-browser"></div>
   </div>
 </main>
 
@@ -674,7 +1232,33 @@
 <script>
 // ─── State ────────────────────────────────────────────────────
 const audioPlayers = {};
-let activePlayers = new Set();
+const activePlayers = new Set();
+const stemAudioMap = {}; // { domId: { stemName: Audio, ... } }
+const stemMuteState = {}; // { domId: { stemName: bool } }
+const stemSoloState = {}; // { domId: Set of soloed stems }
+
+// Sample selection state
+const sampleSelections = {};  // { kick: {id,name,type,...}, bass: {id,...}, ... }
+let swapTarget = null;        // If set, next sample pick fills this slot
+let previewAudio = null;      // Currently previewing sample
+let previewingSampleId = null;
+
+// All loaded samples from API
+let allSamples = [];
+let sampleFilters = { types: [], keys: [], tags: [] };
+
+// Track slots that can have sample selections
+const TRACK_SLOTS = ['kick', 'snare', 'hihat', 'clap', 'bass', 'pad', 'synth'];
+
+// Map sample types to track slots
+const TYPE_TO_SLOT = {
+  kick: 'kick', snare: 'snare', hihat: 'hihat', clap: 'clap',
+  bass: 'bass', pad: 'pad', synth: 'synth',
+  drums: 'kick', percussion: 'hihat', perc: 'hihat',
+  keys: 'synth', piano: 'synth', guitar: 'synth', strings: 'pad',
+  vocal: 'synth', fx: 'synth', lead: 'synth', pluck: 'synth',
+  chord: 'pad', chords: 'pad', atmosphere: 'pad', ambient: 'pad', loop: 'synth',
+};
 
 // Stem colors by name
 const STEM_COLORS = {
@@ -684,14 +1268,211 @@ const STEM_COLORS = {
 };
 
 // ─── Tab switching ────────────────────────────────────────────
+function updateRightPanel(tabName) {
+  const compList = document.getElementById('compositionList');
+  const sampleBrowser = document.getElementById('sampleBrowser');
+  if (tabName === 'samples') {
+    compList.style.display = 'none';
+    sampleBrowser.classList.add('active');
+  } else {
+    compList.style.display = '';
+    sampleBrowser.classList.remove('active');
+  }
+}
+
 document.querySelectorAll('.tab-btn').forEach(btn => {
   btn.addEventListener('click', () => {
     document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
     document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
     btn.classList.add('active');
     document.getElementById(`tab-${btn.dataset.tab}`).classList.add('active');
+    updateRightPanel(btn.dataset.tab);
   });
 });
+
+function switchToTab(tabName) {
+  document.querySelectorAll('.tab-btn').forEach(b => {
+    b.classList.toggle('active', b.dataset.tab === tabName);
+  });
+  document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
+  document.getElementById(`tab-${tabName}`).classList.add('active');
+  updateRightPanel(tabName);
+}
+
+// ─── Kit Management ──────────────────────────────────────────
+let allKits = [];
+
+async function loadKits() {
+  try {
+    const res = await fetch('/api/kits');
+    const data = await res.json();
+    allKits = data.kits || [];
+    renderKitSelect();
+  } catch { /* ignore */ }
+}
+
+function renderKitSelect() {
+  const select = document.getElementById('kitSelect');
+  const currentVal = select.value;
+  select.innerHTML = '<option value="">None (Auto-select)</option>';
+  for (const kit of allKits) {
+    const label = kit.name + (kit.genre ? ` (${kit.genre})` : '');
+    select.innerHTML += `<option value="${kit.id}">${label}</option>`;
+  }
+  if (currentVal && allKits.some(k => k.id === currentVal)) {
+    select.value = currentVal;
+  }
+}
+
+function onKitSelected() {
+  const kitId = document.getElementById('kitSelect').value;
+  const kit = allKits.find(k => k.id === kitId);
+  if (kit && kit.slots) {
+    // Fill sample selections from kit slots
+    for (const [slot, sampleId] of Object.entries(kit.slots)) {
+      const sample = allSamples.find(s => s.id === sampleId);
+      if (sample) sampleSelections[slot] = sample;
+    }
+    renderSelections();
+    document.getElementById('kitStatus').textContent = `Loaded kit: ${kit.name}`;
+    // Set drift to 0 (kit only) by default when selecting a kit
+    document.getElementById('driftSlider').value = 0;
+    document.getElementById('driftValue').textContent = '0%';
+  }
+}
+
+async function autoGenerateKit() {
+  const genre = document.getElementById('genre').value;
+  const key = document.getElementById('key').value;
+  const bpm = parseInt(document.getElementById('bpm').value);
+
+  document.getElementById('kitStatus').textContent = 'Generating kit...';
+
+  try {
+    const res = await fetch('/api/kits/auto-generate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        genre: genre === 'random' ? undefined : genre,
+        key: key === 'random' ? undefined : key,
+        bpm,
+      }),
+    });
+    const kit = await res.json();
+    await loadKits();
+    document.getElementById('kitSelect').value = kit.id;
+    onKitSelected();
+    document.getElementById('kitStatus').textContent = `Generated: ${kit.name}`;
+  } catch (err) {
+    document.getElementById('kitStatus').textContent = `Error: ${err.message}`;
+  }
+}
+
+async function saveCurrentAsKit() {
+  const slots = {};
+  for (const [slot, sample] of Object.entries(sampleSelections)) {
+    slots[slot] = sample.id;
+  }
+  if (Object.keys(slots).length === 0) {
+    document.getElementById('kitStatus').textContent = 'No samples selected to save';
+    return;
+  }
+
+  const name = prompt('Kit name:', `${document.getElementById('genre').value} Kit`);
+  if (!name) return;
+
+  try {
+    await fetch('/api/kits', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name,
+        genre: document.getElementById('genre').value,
+        key: document.getElementById('key').value,
+        bpm: parseInt(document.getElementById('bpm').value),
+        slots,
+        tags: ['user-created'],
+      }),
+    });
+    await loadKits();
+    document.getElementById('kitStatus').textContent = `Saved kit: ${name}`;
+  } catch (err) {
+    document.getElementById('kitStatus').textContent = `Error: ${err.message}`;
+  }
+}
+
+// ─── Track Effects ───────────────────────────────────────────
+const EFFECT_TRACKS = ['kick', 'snare', 'hihat', 'bass', 'chords', 'melody', 'arp', 'pad'];
+const EFFECT_TYPES = [
+  { key: 'reverb',     label: 'R',  title: 'Reverb' },
+  { key: 'delay',      label: 'D',  title: 'Delay' },
+  { key: 'eq',         label: 'E',  title: 'EQ' },
+  { key: 'compressor', label: 'C',  title: 'Compressor' },
+  { key: 'saturation', label: 'S',  title: 'Saturation' },
+  { key: 'chorus',     label: 'Ch', title: 'Chorus' },
+  { key: 'bitcrusher', label: 'B',  title: 'Bitcrusher' },
+  { key: 'sidechain',  label: 'SC', title: 'Sidechain' },
+];
+
+// Track effect state: { trackName: { effectKey: bool } }
+const trackEffectState = {};
+
+function initEffectsGrid() {
+  const tbody = document.getElementById('effectsTableBody');
+  // Default states: reverb/delay/eq on by default for all tracks (matching TRACK_SENDS)
+  const defaults = { reverb: true, delay: true, eq: true };
+
+  tbody.innerHTML = EFFECT_TRACKS.map(track => {
+    if (!trackEffectState[track]) {
+      trackEffectState[track] = {};
+      for (const fx of EFFECT_TYPES) {
+        trackEffectState[track][fx.key] = defaults[fx.key] || false;
+      }
+    }
+
+    const cells = EFFECT_TYPES.map(fx => {
+      const isOn = trackEffectState[track][fx.key];
+      return `<td style="text-align: center; padding: 2px;">
+        <button class="fx-toggle${isOn ? ' on' : ''}"
+                onclick="toggleTrackEffect(this, '${track}', '${fx.key}')"
+                title="${fx.title} on ${track}">${fx.label}</button>
+      </td>`;
+    }).join('');
+
+    return `<tr>
+      <td style="padding: 3px 4px; color: var(--text-dim);">${track}</td>
+      ${cells}
+    </tr>`;
+  }).join('');
+}
+
+function toggleTrackEffect(btn, track, effectKey) {
+  if (!trackEffectState[track]) trackEffectState[track] = {};
+  trackEffectState[track][effectKey] = !trackEffectState[track][effectKey];
+  btn.classList.toggle('on');
+}
+
+function buildTrackEffectsPayload() {
+  const payload = {};
+  for (const [track, effects] of Object.entries(trackEffectState)) {
+    const trackFx = {};
+    for (const [key, enabled] of Object.entries(effects)) {
+      if (key === 'reverb' || key === 'delay' || key === 'eq') {
+        // These are on by default — only send if disabled
+        if (!enabled) trackFx[key] = { enabled: false };
+      } else {
+        // These are off by default — only send if enabled
+        if (enabled) trackFx[key] = { enabled: true };
+      }
+    }
+    if (Object.keys(trackFx).length > 0) {
+      payload[track] = trackFx;
+    }
+  }
+  return payload;
+}
+
+initEffectsGrid();
 
 // ─── Compose ──────────────────────────────────────────────────
 async function compose() {
@@ -707,6 +1488,11 @@ async function compose() {
     const genre = document.getElementById('genre').value;
     const key = document.getElementById('key').value;
 
+    const selections = {};
+    for (const [slot, sample] of Object.entries(sampleSelections)) {
+      selections[slot] = sample.id;
+    }
+
     const body = {
       genre: genre === 'random' ? undefined : genre,
       key: key === 'random' ? undefined : key,
@@ -714,6 +1500,10 @@ async function compose() {
       structure: document.getElementById('structure').value,
       humanize: document.getElementById('humanize').checked,
       useMarkov: document.getElementById('useMarkov').checked,
+      sampleSelections: selections,
+      kitId: document.getElementById('kitSelect').value || undefined,
+      drift: parseInt(document.getElementById('driftSlider').value) / 100,
+      trackEffects: buildTrackEffectsPayload(),
     };
 
     const res = await fetch('/api/compose', {
@@ -728,7 +1518,6 @@ async function compose() {
     status.textContent = `Created: ${data.genre} in ${data.key} at ${data.bpm} BPM`;
     document.getElementById('statusText').textContent = 'Composition complete';
 
-    // Reload compositions
     await loadCompositions();
   } catch (err) {
     status.textContent = `Error: ${err.message}`;
@@ -764,16 +1553,27 @@ async function loadCompositions() {
 }
 
 function renderCard(comp) {
-  const stemsHTML = comp.stems.map(stem => `
+  const domId = comp.id.replace(/#/g, 's');
+  const displayName = comp.customName || comp.id.split('_').slice(0, -1).join(' ');
+  const escapedCompId = comp.id.replace(/'/g, "\\'");
+
+  const stemsHTML = comp.stems.map(stem => {
+    const stemType = stem.name.toLowerCase();
+    const sampleLabel = stem.sampleName
+      ? `<span class="stem-sample-name" title="${stem.sampleName}">${stem.sampleName}</span>`
+      : '';
+    return `
     <div class="stem-row">
-      <span class="stem-color" style="background: ${STEM_COLORS[stem.name] || '#888'}"></span>
+      <span class="stem-color" style="background: ${STEM_COLORS[stemType] || '#888'}"></span>
       <span class="stem-name">${stem.name}</span>
-      <button class="stem-mute" onclick="toggleMute(this, '${comp.id}', '${stem.name}')" title="Mute">M</button>
-      <button class="stem-solo" onclick="toggleSolo(this, '${comp.id}', '${stem.name}')" title="Solo">S</button>
+      ${sampleLabel}
+      <button class="stem-mute" onclick="toggleMute(this, '${domId}', '${stemType}')" title="Mute">M</button>
+      <button class="stem-solo" onclick="toggleSolo(this, '${domId}', '${stemType}')" title="Solo">S</button>
       <input type="range" class="stem-volume" min="0" max="100" value="80"
-             onchange="setStemVolume('${comp.id}', '${stem.name}', this.value)">
-    </div>
-  `).join('');
+             oninput="setStemVolume('${domId}', '${stemType}', this.value)">
+      <button class="stem-swap" onclick="startSwap('${stemType}', '${escapedCompId}')" title="Swap sample">Swap</button>
+    </div>`;
+  }).join('');
 
   const actionsHTML = [];
   if (comp.rppUrl) {
@@ -784,28 +1584,33 @@ function renderCard(comp) {
   }
   actionsHTML.push(`<a class="action-btn" href="${comp.audioUrl}" download><span class="icon">&#8615;</span> WAV Mix</a>`);
 
+  // Store stem URLs for audio playback
+  const stemData = JSON.stringify(comp.stems.map(s => ({ name: s.name.toLowerCase(), path: s.path })));
+
   return `
-    <div class="composition-card" id="card-${comp.id}">
+    <div class="composition-card" id="card-${domId}" data-stems='${stemData.replace(/'/g, '&#39;')}' data-comp-id="${comp.id}" data-mix-url="${comp.audioUrl}">
       <div class="card-header">
-        <span class="card-title">${comp.id.split('_').slice(0, -1).join(' ')}</span>
+        <span class="card-title" onclick="startRename('${domId}', '${escapedCompId}', this)"
+              title="Click to rename">${displayName}</span>
         <div class="card-meta">
           <span class="badge badge-genre">${comp.genre || '?'}</span>
           <span class="badge badge-key">${comp.key || '?'}</span>
           <span class="badge badge-bpm">${comp.bpm || '?'} BPM</span>
+          <button class="card-delete" onclick="deleteComposition('${escapedCompId}')" title="Delete composition">&times;</button>
         </div>
       </div>
       <div class="card-player">
-        <div class="waveform-container" id="waveform-${comp.id}" onclick="seekAudio(event, '${comp.id}')">
-          <canvas class="waveform-canvas" id="canvas-${comp.id}"></canvas>
-          <div class="waveform-progress" id="progress-${comp.id}"></div>
-          <div class="waveform-time" id="time-${comp.id}">0:00 / 0:00</div>
+        <div class="waveform-container" id="waveform-${domId}" onclick="seekAudio(event, '${domId}')">
+          <canvas class="waveform-canvas" id="canvas-${domId}"></canvas>
+          <div class="waveform-progress" id="progress-${domId}"></div>
+          <div class="waveform-time" id="time-${domId}">0:00 / 0:00</div>
         </div>
         <div class="player-controls">
-          <button class="play-btn" id="playbtn-${comp.id}" onclick="togglePlay('${comp.id}', '${comp.audioUrl}')">
+          <button class="play-btn" id="playbtn-${domId}" onclick="togglePlay('${domId}')">
             &#9654;
           </button>
           <input type="range" class="volume-slider" min="0" max="100" value="80"
-                 onchange="setMasterVolume('${comp.id}', this.value)">
+                 onchange="setMasterVolume('${domId}', this.value)">
           <span class="player-label">${comp.duration ? comp.duration.toFixed(1) + 's' : ''}</span>
         </div>
       </div>
@@ -822,42 +1627,94 @@ function renderCard(comp) {
   `;
 }
 
-// ─── Audio playback ──────────────────────────────────────────
-function getAudio(id, url) {
-  if (!audioPlayers[id]) {
-    const audio = new Audio(url);
-    audio.addEventListener('timeupdate', () => updateProgress(id, audio));
-    audio.addEventListener('ended', () => {
-      document.getElementById(`playbtn-${id}`).innerHTML = '&#9654;';
-      activePlayers.delete(id);
+// ─── Audio playback (stem-based) ─────────────────────────────
+function ensureStemPlayers(domId) {
+  if (stemAudioMap[domId]) return stemAudioMap[domId];
+
+  const card = document.getElementById(`card-${domId}`);
+  if (!card) return {};
+
+  const stemsData = JSON.parse(card.dataset.stems || '[]');
+  const mixUrl = card.dataset.mixUrl;
+
+  stemAudioMap[domId] = {};
+  stemMuteState[domId] = {};
+  stemSoloState[domId] = new Set();
+
+  if (stemsData.length > 0) {
+    for (const stem of stemsData) {
+      const audio = new Audio(stem.path);
+      audio.volume = 0.8;
+      stemAudioMap[domId][stem.name] = audio;
+      stemMuteState[domId][stem.name] = false;
+    }
+    // Use the first stem for time tracking
+    const firstStem = stemsData[0].name;
+    stemAudioMap[domId][firstStem].addEventListener('timeupdate', () => {
+      updateProgress(domId, stemAudioMap[domId][firstStem]);
     });
-    audioPlayers[id] = audio;
+    stemAudioMap[domId][firstStem].addEventListener('ended', () => {
+      document.getElementById(`playbtn-${domId}`).innerHTML = '&#9654;';
+      activePlayers.delete(domId);
+    });
+  } else {
+    // Fallback: use mix URL
+    const audio = new Audio(mixUrl);
+    audio.volume = 0.8;
+    audio.addEventListener('timeupdate', () => updateProgress(domId, audio));
+    audio.addEventListener('ended', () => {
+      document.getElementById(`playbtn-${domId}`).innerHTML = '&#9654;';
+      activePlayers.delete(domId);
+    });
+    stemAudioMap[domId]._mix = audio;
   }
-  return audioPlayers[id];
+
+  return stemAudioMap[domId];
 }
 
-function togglePlay(id, url) {
-  const audio = getAudio(id, url);
-  const btn = document.getElementById(`playbtn-${id}`);
+function togglePlay(domId) {
+  const players = ensureStemPlayers(domId);
+  const btn = document.getElementById(`playbtn-${domId}`);
+  const stemNames = Object.keys(players);
+  const isPlaying = activePlayers.has(domId);
 
-  if (audio.paused) {
-    // Pause all others
-    for (const [otherId, otherAudio] of Object.entries(audioPlayers)) {
-      if (otherId !== id && !otherAudio.paused) {
-        otherAudio.pause();
-        document.getElementById(`playbtn-${otherId}`).innerHTML = '&#9654;';
-        activePlayers.delete(otherId);
-      }
+  if (!isPlaying) {
+    // Stop all other compositions
+    for (const otherId of [...activePlayers]) {
+      if (otherId !== domId) stopComposition(otherId);
     }
-    audio.play();
+    stopPreview();
+
+    // Play all stems simultaneously
+    for (const name of stemNames) {
+      players[name].play().catch(() => {});
+    }
     btn.innerHTML = '&#9646;&#9646;';
-    activePlayers.add(id);
-    loadWaveform(id, url);
+    activePlayers.add(domId);
+
+    // Load waveform from first stem or mix
+    const waveUrl = players._mix ? players._mix.src : players[stemNames[0]]?.src;
+    if (waveUrl) loadWaveform(domId, waveUrl);
   } else {
-    audio.pause();
+    // Pause all stems
+    for (const name of stemNames) {
+      players[name].pause();
+    }
     btn.innerHTML = '&#9654;';
-    activePlayers.delete(id);
+    activePlayers.delete(domId);
   }
+}
+
+function stopComposition(domId) {
+  const players = stemAudioMap[domId];
+  if (!players) return;
+  for (const audio of Object.values(players)) {
+    audio.pause();
+    audio.currentTime = 0;
+  }
+  const btn = document.getElementById(`playbtn-${domId}`);
+  if (btn) btn.innerHTML = '&#9654;';
+  activePlayers.delete(domId);
 }
 
 function updateProgress(id, audio) {
@@ -876,19 +1733,147 @@ function updateProgress(id, audio) {
   timeEl.textContent = `${fmt(audio.currentTime)} / ${fmt(audio.duration)}`;
 }
 
-function seekAudio(event, id) {
-  const audio = audioPlayers[id];
-  if (!audio || !audio.duration) return;
+function seekAudio(event, domId) {
+  const players = stemAudioMap[domId];
+  if (!players) return;
+
+  // Get duration from any stem
+  const anyAudio = Object.values(players)[0];
+  if (!anyAudio || !anyAudio.duration) return;
 
   const rect = event.currentTarget.getBoundingClientRect();
   const x = event.clientX - rect.left;
   const pct = x / rect.width;
-  audio.currentTime = pct * audio.duration;
+  const newTime = pct * anyAudio.duration;
+
+  for (const audio of Object.values(players)) {
+    audio.currentTime = newTime;
+  }
 }
 
-function setMasterVolume(id, value) {
-  const audio = audioPlayers[id];
-  if (audio) audio.volume = value / 100;
+function setMasterVolume(domId, value) {
+  const players = stemAudioMap[domId];
+  if (!players) return;
+  const vol = value / 100;
+  for (const [name, audio] of Object.entries(players)) {
+    if (!stemMuteState[domId]?.[name]) {
+      audio.volume = vol;
+    }
+  }
+}
+
+// ─── Mute / Solo / Volume per stem ──────────────────────────
+function toggleMute(btn, domId, stemName) {
+  ensureStemPlayers(domId);
+  btn.classList.toggle('active');
+  const isMuted = btn.classList.contains('active');
+  stemMuteState[domId][stemName] = isMuted;
+  applyStemVolumes(domId);
+}
+
+function toggleSolo(btn, domId, stemName) {
+  ensureStemPlayers(domId);
+  const soloSet = stemSoloState[domId];
+
+  if (soloSet.has(stemName)) {
+    soloSet.delete(stemName);
+    btn.classList.remove('active');
+  } else {
+    soloSet.add(stemName);
+    btn.classList.add('active');
+  }
+  applyStemVolumes(domId);
+}
+
+function setStemVolume(domId, stemName, value) {
+  const players = stemAudioMap[domId];
+  if (!players || !players[stemName]) return;
+  // Store the desired volume on the element
+  const audio = players[stemName];
+  audio._desiredVol = value / 100;
+  applyStemVolumes(domId);
+}
+
+function applyStemVolumes(domId) {
+  const players = stemAudioMap[domId];
+  if (!players) return;
+
+  const soloSet = stemSoloState[domId] || new Set();
+  const hasSolo = soloSet.size > 0;
+
+  for (const [name, audio] of Object.entries(players)) {
+    if (name === '_mix') continue;
+    const muted = stemMuteState[domId]?.[name];
+    const soloed = hasSolo && !soloSet.has(name);
+    const baseVol = audio._desiredVol !== undefined ? audio._desiredVol : 0.8;
+
+    if (muted || soloed) {
+      audio.volume = 0;
+    } else {
+      audio.volume = baseVol;
+    }
+  }
+}
+
+// ─── Delete composition ──────────────────────────────────────
+async function deleteComposition(compId) {
+  if (!confirm('Delete this composition and all its files?')) return;
+
+  try {
+    const res = await fetch(`/api/output/${encodeURIComponent(compId)}`, { method: 'DELETE' });
+    if (!res.ok) throw new Error('Failed to delete');
+
+    // Clean up audio state
+    const domId = compId.replace(/#/g, 's');
+    stopComposition(domId);
+    delete stemAudioMap[domId];
+    delete stemMuteState[domId];
+    delete stemSoloState[domId];
+
+    document.getElementById('statusText').textContent = 'Composition deleted';
+    await loadCompositions();
+  } catch (err) {
+    document.getElementById('statusText').textContent = `Delete failed: ${err.message}`;
+  }
+}
+
+// ─── Rename composition ──────────────────────────────────────
+function startRename(domId, compId, titleEl) {
+  const currentName = titleEl.textContent;
+  const input = document.createElement('input');
+  input.type = 'text';
+  input.className = 'card-title-input';
+  input.value = currentName;
+
+  const finishRename = async () => {
+    const newName = input.value.trim();
+    if (newName && newName !== currentName) {
+      try {
+        await fetch(`/api/output/${encodeURIComponent(compId)}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: newName }),
+        });
+        titleEl.textContent = newName;
+        document.getElementById('statusText').textContent = `Renamed to "${newName}"`;
+      } catch {
+        titleEl.textContent = currentName;
+      }
+    } else {
+      titleEl.textContent = currentName;
+    }
+    input.replaceWith(titleEl);
+  };
+
+  input.addEventListener('blur', finishRename);
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); input.blur(); }
+    if (e.key === 'Escape') { input.value = currentName; input.blur(); }
+  });
+
+  titleEl.replaceWith(input);
+  input.focus();
+  input.select();
 }
 
 // ─── Waveform rendering ──────────────────────────────────────
@@ -905,8 +1890,7 @@ async function loadWaveform(id, url) {
 
     drawWaveform(canvas, audioBuffer);
     canvas.dataset.loaded = '1';
-  } catch (e) {
-    // Draw placeholder waveform
+  } catch (_e) {
     drawPlaceholderWaveform(canvas);
   }
 }
@@ -939,11 +1923,9 @@ function drawWaveform(canvas, audioBuffer) {
       if (datum < min) min = datum;
       if (datum > max) max = datum;
     }
-
     ctx.moveTo(i, (1 + min) * amp);
     ctx.lineTo(i, (1 + max) * amp);
   }
-
   ctx.stroke();
 }
 
@@ -963,7 +1945,6 @@ function drawPlaceholderWaveform(canvas) {
   ctx.beginPath();
   ctx.strokeStyle = '#2a2a3a';
   ctx.lineWidth = 1;
-
   for (let i = 0; i < width; i++) {
     const v = Math.sin(i * 0.1) * Math.sin(i * 0.03) * height * 0.3;
     ctx.moveTo(i, height / 2 - v);
@@ -972,64 +1953,429 @@ function drawPlaceholderWaveform(canvas) {
   ctx.stroke();
 }
 
-// ─── Stem controls (UI only - full mixer would need Web Audio API) ──
-function toggleMute(btn, compId, stemName) {
-  btn.classList.toggle('active');
-}
-
-function toggleSolo(btn, compId, stemName) {
-  btn.classList.toggle('active');
-}
-
-function setStemVolume(compId, stemName, value) {
-  // Would require Web Audio API stem mixer for real implementation
-}
-
-// ─── Load catalog ─────────────────────────────────────────────
-async function loadCatalog() {
+// ─── Sample Browser ──────────────────────────────────────────
+async function loadSamples() {
   try {
-    const res = await fetch('/api/catalog');
+    const res = await fetch('/api/samples');
     const data = await res.json();
-    const el = document.getElementById('catalogContent');
 
-    if (!data.summary || data.summary.totalSamples === 0) {
-      el.innerHTML = '<p style="font-size: 12px; color: var(--text-dim)">No samples. Run <code>npm run generate</code> first.</p>';
-      return;
+    allSamples = data.samples;
+    sampleFilters = data.filters;
+
+    const typeSelect = document.getElementById('filterType');
+    typeSelect.innerHTML = '<option value="">All Types</option>';
+    for (const t of data.filters.types.sort()) {
+      typeSelect.innerHTML += `<option value="${t}">${t}</option>`;
     }
 
-    let html = `<p style="font-size: 12px; margin-bottom: 12px;">${data.summary.totalSamples} samples</p>`;
-    html += '<div class="catalog-grid">';
+    const keySelect = document.getElementById('filterKey');
+    keySelect.innerHTML = '<option value="">All Keys</option>';
+    for (const k of data.filters.keys.sort()) {
+      keySelect.innerHTML += `<option value="${k}">${k}</option>`;
+    }
 
-    for (const [type, count] of Object.entries(data.summary.byType)) {
-      html += `
-        <div class="catalog-item">
-          <div class="catalog-type" style="color: ${STEM_COLORS[type] || '#888'}">${type}</div>
-          <div>${count} samples</div>
+    renderSampleList(allSamples);
+  } catch (err) {
+    document.getElementById('sampleBrowser').innerHTML =
+      `<p style="font-size: 12px; color: var(--red); padding: 12px;">Error loading samples: ${err.message}</p>`;
+  }
+}
+
+function filterSamples() {
+  const type = document.getElementById('filterType').value;
+  const key = document.getElementById('filterKey').value;
+  const search = document.getElementById('sampleSearch').value.toLowerCase();
+  const bpmMin = parseInt(document.getElementById('filterBpmMin').value) || 0;
+  const bpmMax = parseInt(document.getElementById('filterBpmMax').value) || 9999;
+
+  let results = allSamples;
+  if (type) results = results.filter(s => s.type === type);
+  if (key) results = results.filter(s => s.key === key);
+  if (search) results = results.filter(s => s.name.toLowerCase().includes(search));
+  if (bpmMin > 0) results = results.filter(s => !s.bpm || s.bpm >= bpmMin);
+  if (bpmMax < 9999) results = results.filter(s => !s.bpm || s.bpm <= bpmMax);
+
+  renderSampleList(results);
+}
+
+function renderSampleList(samples) {
+  const countEl = document.getElementById('sampleCount');
+  countEl.textContent = `${samples.length} sample${samples.length !== 1 ? 's' : ''}`;
+
+  const browserEl = document.getElementById('sampleBrowser');
+
+  if (samples.length === 0) {
+    browserEl.innerHTML = '<div class="sample-table-empty">No samples match filters</div>';
+    return;
+  }
+
+  const visible = samples.slice(0, 200);
+  const isSwapping = !!swapTarget;
+
+  const rows = visible.map(sample => {
+    const slot = getSlotForSample(sample);
+    const useLabel = isSwapping ? `Use as ${swapTarget}` : (slot ? `Use as ${slot}` : 'Use');
+    const isPlaying = previewingSampleId === sample.id;
+    const escapedId = sample.id.replace(/'/g, "\\'");
+    const escapedUrl = (sample.previewUrl || '').replace(/'/g, "\\'");
+    const tagsStr = (sample.tags || []).join(', ');
+    const sourceStr = sample.source === 'imported' ? '<span class="badge badge-source">imp</span>' : '';
+    const infoStr = [sourceStr, tagsStr ? `<span style="color:var(--text-dim)">${tagsStr}</span>` : ''].filter(Boolean).join(' ');
+    const durStr = sample.duration ? `<span class="duration-suffix">${sample.duration.toFixed(1)}s</span>` : '';
+
+    return `<tr>
+      <td><button class="play-btn-sm${isPlaying ? ' playing' : ''}" onclick="toggleSamplePreview('${escapedId}', '${escapedUrl}', this)" title="Preview">${isPlaying ? '&#9646;&#9646;' : '&#9654;'}</button></td>
+      <td class="sample-name-cell" title="${sample.name}">${sample.name}${durStr}</td>
+      <td><div class="detail-badges">${sample.type ? `<span class="badge badge-type">${sample.type}</span>` : ''}${sample.key ? `<span class="badge badge-key">${sample.key}</span>` : ''}${sample.bpm ? `<span class="badge badge-bpm">${sample.bpm}</span>` : ''}</div></td>
+      <td class="info-cell" title="${tagsStr}">${infoStr}</td>
+      <td><button class="use-btn" onclick="useSample('${escapedId}')">${useLabel}</button></td>
+    </tr>`;
+  }).join('');
+
+  browserEl.innerHTML = `
+    <div class="sample-table-wrap">
+      <table class="sample-table">
+        <thead><tr>
+          <th></th><th>Name</th><th>Details</th><th>Info</th><th></th>
+        </tr></thead>
+        <tbody>${rows}</tbody>
+      </table>
+    </div>
+    ${samples.length > 200 ? '<div class="sample-table-footer">Showing 200 of ' + samples.length + ' results</div>' : ''}
+  `;
+}
+
+function getSlotForSample(sample) {
+  if (swapTarget) return swapTarget;
+  const type = (sample.type || '').toLowerCase();
+  return TYPE_TO_SLOT[type] || null;
+}
+
+// ─── Sample Preview Playback ─────────────────────────────────
+function stopPreview() {
+  if (previewAudio) {
+    previewAudio.pause();
+    previewAudio.currentTime = 0;
+    previewAudio = null;
+  }
+  if (previewingSampleId) {
+    document.querySelectorAll('#sampleBrowser .play-btn-sm.playing').forEach(btn => {
+      btn.classList.remove('playing');
+      btn.innerHTML = '&#9654;';
+    });
+    previewingSampleId = null;
+  }
+}
+
+function toggleSamplePreview(sampleId, previewUrl, btnEl) {
+  if (previewingSampleId === sampleId) { stopPreview(); return; }
+  stopPreview();
+
+  // Stop any composition playback
+  for (const id of [...activePlayers]) { stopComposition(id); }
+
+  previewAudio = new Audio(previewUrl);
+  previewingSampleId = sampleId;
+
+  if (btnEl) {
+    btnEl.classList.add('playing');
+    btnEl.innerHTML = '&#9646;&#9646;';
+  }
+
+  previewAudio.addEventListener('ended', () => stopPreview());
+  previewAudio.addEventListener('error', () => stopPreview());
+  previewAudio.play().catch(() => stopPreview());
+}
+
+// ─── Sample Selection ────────────────────────────────────────
+function useSample(sampleId) {
+  const sample = allSamples.find(s => s.id === sampleId);
+  if (!sample) return;
+
+  let slot;
+  if (swapTarget) {
+    slot = swapTarget;
+    cancelSwap();
+  } else {
+    slot = getSlotForSample(sample);
+  }
+
+  if (!slot) {
+    slot = prompt(`Assign "${sample.name}" to which slot?\n\nOptions: ${TRACK_SLOTS.join(', ')}`);
+    if (!slot || !TRACK_SLOTS.includes(slot)) return;
+  }
+
+  sampleSelections[slot] = sample;
+  renderSelections();
+  document.getElementById('statusText').textContent = `Selected "${sample.name}" for ${slot}`;
+}
+
+function clearSelection(slot) {
+  delete sampleSelections[slot];
+  renderSelections();
+}
+
+function renderSelections() {
+  const el = document.getElementById('selectionsContent');
+
+  el.innerHTML = TRACK_SLOTS.map(slot => {
+    const sample = sampleSelections[slot];
+    if (sample) {
+      return `
+        <div class="selection-slot">
+          <span class="slot-label">${slot}</span>
+          <span class="slot-value" title="${sample.name}">${sample.name}</span>
+          <button class="slot-clear" onclick="clearSelection('${slot}')" title="Clear">&times;</button>
+        </div>`;
+    }
+    return `
+      <div class="selection-slot">
+        <span class="slot-label">${slot}</span>
+        <span class="slot-value auto">Auto</span>
+        <span style="width: 20px;"></span>
+      </div>`;
+  }).join('');
+}
+
+// ─── Swap Flow ───────────────────────────────────────────────
+function startSwap(stemType, _compId) {
+  const slot = TYPE_TO_SLOT[stemType] || stemType;
+  swapTarget = slot;
+
+  switchToTab('samples');
+
+  const typeSelect = document.getElementById('filterType');
+  typeSelect.value = stemType;
+  filterSamples();
+
+  document.getElementById('swapBanner').classList.add('active');
+  document.getElementById('swapSlotName').textContent = slot;
+}
+
+function cancelSwap() {
+  swapTarget = null;
+  document.getElementById('swapBanner').classList.remove('active');
+  filterSamples();
+}
+
+// ─── Stem Import ──────────────────────────────────────────────
+async function importStems() {
+  const btn = document.getElementById('stemImportBtn');
+  const status = document.getElementById('stemStatus');
+  const dir = document.getElementById('stemDir').value.trim();
+
+  if (!dir) {
+    status.textContent = 'Please enter a directory path';
+    status.style.color = 'var(--red)';
+    return;
+  }
+
+  btn.classList.add('loading');
+  btn.disabled = true;
+  status.textContent = 'Importing stems... this may take a while';
+  status.style.color = 'var(--text-dim)';
+  document.getElementById('statusText').textContent = 'Importing stems...';
+
+  try {
+    const sensitivity = parseInt(document.getElementById('stemSensitivity').value) / 100;
+
+    const res = await fetch('/api/stem-import', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ directory: dir, sensitivity }),
+    });
+
+    if (!res.ok) {
+      const err = await res.json();
+      throw new Error(err.error || `Server error: ${res.status}`);
+    }
+
+    const data = await res.json();
+
+    status.textContent = `Imported ${data.catalogEntries} slices from ${data.stems} segments`;
+    status.style.color = 'var(--green)';
+    document.getElementById('statusText').textContent = 'Stem import complete';
+
+    const resultsEl = document.getElementById('stemResults');
+    resultsEl.innerHTML = `
+      <div style="background: var(--surface2); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px;">
+        <div style="font-size: 13px; font-weight: 600; margin-bottom: 8px;">Import Results</div>
+        <div style="font-size: 12px; color: var(--text-dim); line-height: 1.6;">
+          Slices found: <span style="color: var(--green)">${data.stems}</span><br>
+          Cataloged: <span style="color: var(--green)">${data.catalogEntries}</span>
+        </div>
+      </div>
+    `;
+
+    if (data.arrangement) {
+      const arr = data.arrangement;
+      const sectEl = document.getElementById('arrangementSection');
+      sectEl.style.display = 'block';
+
+      const sectionsHTML = arr.sections.map(s =>
+        `<div style="display: flex; gap: 8px; align-items: center; padding: 4px 0; font-size: 12px;">
+          <span class="badge badge-genre">${s.type}</span>
+          <span style="color: var(--text-dim)">bars ${s.startBar}-${s.endBar}</span>
+          <span style="color: var(--text); font-size: 11px;">[${s.activeStems.join(', ')}]</span>
+        </div>`
+      ).join('');
+
+      const pairsHTML = Object.entries(arr.instrumentPairs)
+        .filter(([, r]) => r > 0)
+        .sort((a, b) => b[1] - a[1])
+        .map(([pair, rate]) =>
+          `<div style="display: flex; justify-content: space-between; font-size: 12px; padding: 2px 0;">
+            <span>${pair}</span>
+            <span style="color: var(--accent)">${(rate * 100).toFixed(0)}%</span>
+          </div>`
+        ).join('');
+
+      document.getElementById('arrangementDetails').innerHTML = `
+        <div style="margin-bottom: 8px; font-size: 12px;">
+          <span class="badge badge-bpm">${arr.bpm} BPM</span>
+          <span class="badge badge-key">${arr.key}</span>
+          <span style="color: var(--text-dim); margin-left: 8px;">${arr.totalBars} bars</span>
+        </div>
+        <div style="margin-bottom: 12px;">
+          <div style="font-size: 11px; color: var(--text-dim); margin-bottom: 4px;">Sections</div>
+          ${sectionsHTML}
+        </div>
+        <div>
+          <div style="font-size: 11px; color: var(--text-dim); margin-bottom: 4px;">Co-occurrence</div>
+          ${pairsHTML}
         </div>
       `;
     }
 
-    html += '</div>';
+    await loadSamples();
+  } catch (err) {
+    status.textContent = `Error: ${err.message}`;
+    status.style.color = 'var(--red)';
+    document.getElementById('statusText').textContent = 'Stem import failed';
+  } finally {
+    btn.classList.remove('loading');
+    btn.disabled = false;
+  }
+}
 
-    if (Object.keys(data.summary.byKey).length > 0) {
-      html += '<div class="section-title" style="margin-top: 16px;">Keys</div>';
-      html += '<div class="catalog-grid">';
-      for (const [key, count] of Object.entries(data.summary.byKey)) {
-        html += `<div class="catalog-item"><div class="catalog-type">${key}</div><div>${count}</div></div>`;
+// ─── AI Sample Generator ─────────────────────────────────────
+let aiServerAvailable = false;
+
+async function checkAiStatus() {
+  try {
+    const res = await fetch('/api/ai-status');
+    const data = await res.json();
+    aiServerAvailable = data.available === true;
+
+    const headerEl = document.getElementById('aiHeaderStatus');
+    const panelDot = document.getElementById('aiPanelDot');
+    const panelText = document.getElementById('aiPanelStatusText');
+    const offlinePanel = document.getElementById('aiPanelOffline');
+    const onlinePanel = document.getElementById('aiPanelOnline');
+
+    if (aiServerAvailable) {
+      headerEl.innerHTML = '<span class="ai-status-dot online"></span>AI Server';
+      panelDot.className = 'ai-status-dot online';
+      panelText.textContent = data.device ? `Online (${data.device})` : 'Online';
+      offlinePanel.style.display = 'none';
+      onlinePanel.style.display = 'block';
+
+      // Populate model dropdown if models are available
+      if (data.models && data.models.length > 0) {
+        const select = document.getElementById('aiModel');
+        select.innerHTML = data.models.map(m => {
+          const label = m === 'stable-audio' ? 'Stable Audio Open (Apache 2.0)'
+            : m.startsWith('musicgen') ? `MusicGen ${m.replace('musicgen-', '')} (CC-BY-NC)`
+            : m;
+          return `<option value="${m}">${label}</option>`;
+        }).join('');
       }
-      html += '</div>';
+    } else {
+      headerEl.innerHTML = '<span class="ai-status-dot offline"></span>AI Server';
+      panelDot.className = 'ai-status-dot offline';
+      panelText.textContent = 'Offline';
+      offlinePanel.style.display = 'block';
+      onlinePanel.style.display = 'none';
+    }
+  } catch {
+    aiServerAvailable = false;
+  }
+}
+
+async function aiGenerate() {
+  const btn = document.getElementById('aiGenerateBtn');
+  const status = document.getElementById('aiGenStatus');
+  const prompt = document.getElementById('aiPrompt').value.trim();
+
+  if (!prompt) {
+    status.textContent = 'Please enter a prompt';
+    status.style.color = 'var(--red)';
+    return;
+  }
+
+  btn.classList.add('loading');
+  btn.disabled = true;
+  status.textContent = 'Generating... this may take a while';
+  status.style.color = 'var(--text-dim)';
+  document.getElementById('statusText').textContent = 'AI generating sample...';
+
+  try {
+    const model = document.getElementById('aiModel').value;
+
+    // Show license warning for MusicGen models
+    if (model.startsWith('musicgen')) {
+      if (!confirm('MusicGen uses a CC-BY-NC-4.0 license (non-commercial only). Continue?')) {
+        btn.classList.remove('loading');
+        btn.disabled = false;
+        status.textContent = '';
+        return;
+      }
     }
 
-    el.innerHTML = html;
+    const body = {
+      prompt,
+      type: document.getElementById('aiType').value,
+      duration: parseInt(document.getElementById('aiDuration').value),
+      model,
+      key: document.getElementById('key').value !== 'random' ? document.getElementById('key').value : undefined,
+      bpm: parseInt(document.getElementById('bpm').value) || undefined,
+    };
+
+    const res = await fetch('/api/ai-generate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+
+    if (!res.ok) {
+      const err = await res.json();
+      throw new Error(err.error || `Server error: ${res.status}`);
+    }
+
+    const data = await res.json();
+
+    status.textContent = `Generated: ${data.entry.name}`;
+    status.style.color = 'var(--green)';
+    document.getElementById('statusText').textContent = 'AI sample generated';
+
+    // Refresh samples list so it shows up
+    await loadSamples();
   } catch (err) {
-    document.getElementById('catalogContent').innerHTML =
-      `<p style="font-size: 12px; color: var(--red)">Error: ${err.message}</p>`;
+    status.textContent = `Error: ${err.message}`;
+    status.style.color = 'var(--red)';
+    document.getElementById('statusText').textContent = 'AI generation failed';
+  } finally {
+    btn.classList.remove('loading');
+    btn.disabled = false;
   }
 }
 
 // ─── Init ─────────────────────────────────────────────────────
 loadCompositions();
-loadCatalog();
+loadSamples();
+loadKits();
+renderSelections();
+checkAiStatus();
 </script>
 </body>
 </html>

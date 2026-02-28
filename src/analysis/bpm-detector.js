@@ -13,7 +13,7 @@ import { fft, hannWindow } from './fft.js';
  * @param {number} sampleRate
  * @returns {Float32Array} Onset strength signal
  */
-function spectralFlux(samples, _sampleRate) {
+export function spectralFlux(samples, _sampleRate) {
   const frameSize = 1024;
   const hopSize = 512;
   const numFrames = Math.floor((samples.length - frameSize) / hopSize) + 1;

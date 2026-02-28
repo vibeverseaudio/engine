@@ -1,0 +1,5 @@
+# Generated audio files - these are output, not source
+samples/*/
+samples/catalog.json
+output/
+node_modules/

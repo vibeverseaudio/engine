@@ -14,34 +14,34 @@ import { writeFile, mkdir } from 'fs/promises';
 import { join, dirname } from 'path';
 import { WavWriter } from './utils/wav-writer.js';
 import { durationToSamples } from './utils/music-theory.js';
-import { monoReverb, stereoDelay, compressor, eq3Band, saturation, chorus, bitcrusher, sidechainCompress, brickwallLimiter } from './effects.js';
+import { plateReverb, stereoDelay, compressor, eq3Band, saturation, chorus, bitcrusher, sidechainCompress, brickwallLimiter } from './effects.js';
 import { resolveTrackEffects } from './genre-presets.js';
 
 // Default mix levels per instrument type
 const DEFAULT_LEVELS = {
-  kick:   { gain: 0.85, pan: 0.0  },
-  snare:  { gain: 0.75, pan: 0.0  },
+  kick:   { gain: 0.80, pan: 0.0  },
+  snare:  { gain: 0.72, pan: 0.0  },
   clap:   { gain: 0.65, pan: 0.0  },
   hihat:  { gain: 0.45, pan: 0.2  },
-  bass:   { gain: 0.80, pan: 0.0  },
-  chords: { gain: 0.40, pan: -0.1 },
-  melody: { gain: 0.50, pan: 0.15 },
-  arp:    { gain: 0.35, pan: -0.2 },
-  pad:    { gain: 0.35, pan: 0.0  },
+  bass:   { gain: 0.75, pan: 0.0  },
+  chords: { gain: 0.42, pan: -0.1 },
+  melody: { gain: 0.52, pan: 0.15 },
+  arp:    { gain: 0.40, pan: -0.2 },
+  pad:    { gain: 0.40, pan: 0.0  },
 };
 
 // ─── Per-track send levels ───────────────────────────────────
 
 const TRACK_SENDS = {
-  kick:   { reverb: 0.05, delay: 0.0,  eq: { lowGain: 3, midGain: 0, highGain: -2 } },
-  snare:  { reverb: 0.20, delay: 0.10, eq: { lowGain: 0, midGain: 2, highGain: 0 } },
-  clap:   { reverb: 0.20, delay: 0.10, eq: { lowGain: 0, midGain: 2, highGain: 0 } },
-  hihat:  { reverb: 0.10, delay: 0.05, eq: { lowGain: -2, midGain: 0, highGain: 2 } },
+  kick:   { reverb: 0.0,  delay: 0.0,  eq: { lowGain: 3, midGain: 0, highGain: -2 } },
+  snare:  { reverb: 0.10, delay: 0.0,  eq: { lowGain: 0, midGain: 2, highGain: 0 } },
+  clap:   { reverb: 0.10, delay: 0.0,  eq: { lowGain: 0, midGain: 2, highGain: 0 } },
+  hihat:  { reverb: 0.0,  delay: 0.0,  eq: { lowGain: -2, midGain: 0, highGain: 2 } },
   bass:   { reverb: 0.0,  delay: 0.0,  eq: { lowGain: 2, midGain: 0, highGain: -3 } },
-  chords: { reverb: 0.30, delay: 0.15, eq: { lowGain: -3, midGain: 0, highGain: 1 } },
-  melody: { reverb: 0.25, delay: 0.20, eq: { lowGain: -2, midGain: 1, highGain: 2 } },
-  pad:    { reverb: 0.40, delay: 0.10, eq: { lowGain: -3, midGain: -1, highGain: 1 } },
-  arp:    { reverb: 0.20, delay: 0.30, eq: { lowGain: -4, midGain: 0, highGain: 2 } },
+  chords: { reverb: 0.20, delay: 0.05, eq: { lowGain: -3, midGain: 0, highGain: 1 } },
+  melody: { reverb: 0.15, delay: 0.08, eq: { lowGain: -2, midGain: 1, highGain: 2 } },
+  pad:    { reverb: 0.25, delay: 0.0,  eq: { lowGain: -3, midGain: -1, highGain: 1 } },
+  arp:    { reverb: 0.12, delay: 0.06, eq: { lowGain: -4, midGain: 0, highGain: 2 } },
 };
 
 // ─── Genre-aware effect presets ──────────────────────────────
@@ -49,28 +49,48 @@ const TRACK_SENDS = {
 const GENRE_PRESETS = {
   lofi: {
     reverb: { decay: 0.6, damping: 0.7, wet: 0.35, predelay: 25 },
-    delay:  { time: 0.2, feedback: 0.25, wet: 0.2, pingPong: false },
+    delay:  { time: 0.2, feedback: 0.12, wet: 0.12, pingPong: false },
     masterEq: { lowGain: 1, midGain: 0, highGain: -2 },
   },
   edm: {
     reverb: { decay: 0.4, damping: 0.3, wet: 0.25, predelay: 10 },
-    delay:  { time: 0.375, feedback: 0.35, wet: 0.25, pingPong: true },
+    delay:  { time: 0.375, feedback: 0.18, wet: 0.15, pingPong: true },
     masterEq: { lowGain: 2, midGain: -1, highGain: 2 },
   },
   hiphop: {
     reverb: { decay: 0.4, damping: 0.6, wet: 0.2, predelay: 15 },
-    delay:  { time: 0.3, feedback: 0.15, wet: 0.1, pingPong: false },
+    delay:  { time: 0.3, feedback: 0.1, wet: 0.08, pingPong: false },
     masterEq: { lowGain: 3, midGain: 0, highGain: 0 },
   },
   pop: {
     reverb: { decay: 0.65, damping: 0.4, wet: 0.3, predelay: 20 },
-    delay:  { time: 0.33, feedback: 0.3, wet: 0.2, pingPong: true },
+    delay:  { time: 0.33, feedback: 0.15, wet: 0.12, pingPong: true },
     masterEq: { lowGain: 1, midGain: 0, highGain: 1.5 },
   },
   trap: {
     reverb: { decay: 0.5, damping: 0.5, wet: 0.25, predelay: 10 },
-    delay:  { time: 0.25, feedback: 0.2, wet: 0.15, pingPong: true },
+    delay:  { time: 0.25, feedback: 0.12, wet: 0.1, pingPong: true },
     masterEq: { lowGain: 3, midGain: -1, highGain: 1 },
+  },
+  rock: {
+    reverb: { decay: 0.5, damping: 0.4, wet: 0.25, predelay: 15 },
+    delay:  { time: 0.3, feedback: 0.15, wet: 0.1, pingPong: false },
+    masterEq: { lowGain: 2, midGain: 1, highGain: 0 },
+  },
+  house: {
+    reverb: { decay: 0.45, damping: 0.35, wet: 0.25, predelay: 10 },
+    delay:  { time: 0.375, feedback: 0.15, wet: 0.12, pingPong: true },
+    masterEq: { lowGain: 2, midGain: 0, highGain: 1 },
+  },
+  dnb: {
+    reverb: { decay: 0.35, damping: 0.3, wet: 0.2, predelay: 8 },
+    delay:  { time: 0.25, feedback: 0.12, wet: 0.1, pingPong: true },
+    masterEq: { lowGain: 2, midGain: 1, highGain: 1 },
+  },
+  jazz: {
+    reverb: { decay: 0.65, damping: 0.5, wet: 0.3, predelay: 20 },
+    delay:  { time: 0.33, feedback: 0.1, wet: 0.08, pingPong: false },
+    masterEq: { lowGain: 1, midGain: 1, highGain: 0 },
   },
 };
 
@@ -109,6 +129,8 @@ export class Mixer {
       // Drums
       if (section.drums) {
         for (const [element, buffer] of Object.entries(section.drums)) {
+          // Skip internal metadata keys (e.g. _transition, _transitionOffsetBeats)
+          if (element.startsWith('_')) continue;
           if (buffer) {
             if (!trackBuffers[element]) trackBuffers[element] = new Float32Array(totalSamples);
             WavWriter.overlay(trackBuffers[element], buffer, sectionOffset, 1.0);
@@ -131,6 +153,16 @@ export class Mixer {
         }
       }
 
+      // Mix transition audio (noise risers, snare rolls) at end of section
+      if (section.drums?._transition instanceof Float32Array) {
+        const transAudio = section.drums._transition;
+        const transOffset = sectionOffset + sectionSamples - transAudio.length;
+        if (transOffset >= 0) {
+          if (!trackBuffers.snare) trackBuffers.snare = new Float32Array(totalSamples);
+          WavWriter.overlay(trackBuffers.snare, transAudio, transOffset, 0.5);
+        }
+      }
+
       sectionOffset += sectionSamples;
     }
 
@@ -141,7 +173,7 @@ export class Mixer {
     const right = new Float32Array(totalSamples);
 
     for (const [trackName, buffer] of Object.entries(trackBuffers)) {
-      const sends = TRACK_SENDS[trackName] || { reverb: 0.15, delay: 0.1, eq: {} };
+      const sends = TRACK_SENDS[trackName] || { reverb: 0.0, delay: 0.0, eq: {} };
       const level = this.levels[trackName] || { gain: 0.5, pan: 0 };
       const fx = effectiveTrackEffects[trackName] || {};
 
@@ -206,20 +238,20 @@ export class Mixer {
     // Phase 3: Process send effects and add to mix
     console.log(`   Effects: ${genre} preset (reverb decay=${preset.reverb.decay}, delay time=${preset.delay.time}s)`);
 
-    const reverbReturn = monoReverb(reverbBus, preset.reverb);
+    const reverbReturn = plateReverb(reverbBus, preset.reverb);
     const delayReturn = stereoDelay(delayBus, preset.delay);
 
     for (let i = 0; i < totalSamples; i++) {
-      // Reverb return — slightly wider stereo image
-      left[i] += reverbReturn[i] * 0.7;
-      right[i] += reverbReturn[i] * 0.7;
+      // Reverb return — true stereo from plate reverb
+      left[i] += reverbReturn.left[i] * 0.7;
+      right[i] += reverbReturn.right[i] * 0.7;
       // Delay return
-      left[i] += delayReturn[i] * 0.5;
-      right[i] += delayReturn[i] * 0.5;
+      left[i] += delayReturn[i] * 0.35;
+      right[i] += delayReturn[i] * 0.35;
     }
 
     // Phase 4: Master bus processing
-    this.applyMasterBus(left, right, preset);
+    this.applyMasterBus(left, right, preset, genre);
 
     return { left, right };
   }
@@ -243,7 +275,7 @@ export class Mixer {
   /**
    * Apply master bus processing: normalize → EQ → compression → soft clip → final normalize.
    */
-  applyMasterBus(left, right, preset) {
+  applyMasterBus(left, right, preset, genre) {
     // 1. Normalize peaks
     let peak = 0;
     for (let i = 0; i < left.length; i++) {
@@ -268,20 +300,28 @@ export class Mixer {
       ratio: 2,
       attack: 30,
       release: 100,
-      makeupGain: 1,
+      makeupGain: 1.5,
     });
     const compRight = compressor(eqRight, {
       threshold: -6,
       ratio: 2,
       attack: 30,
       release: 100,
-      makeupGain: 1,
+      makeupGain: 1.5,
     });
 
-    // 4. Soft clip (reduced drive vs old 1.2)
-    for (let i = 0; i < left.length; i++) {
-      left[i] = Math.tanh(compLeft[i] * 1.1) / 1.1;
-      right[i] = Math.tanh(compRight[i] * 1.1) / 1.1;
+    // 4. Soft clip (skip for clean genres that rely on per-track coloration)
+    const cleanGenres = ['jazz', 'pop', 'lofi'];
+    if (!cleanGenres.includes(genre)) {
+      for (let i = 0; i < left.length; i++) {
+        left[i] = Math.tanh(compLeft[i] * 1.1) / 1.1;
+        right[i] = Math.tanh(compRight[i] * 1.1) / 1.1;
+      }
+    } else {
+      for (let i = 0; i < left.length; i++) {
+        left[i] = compLeft[i];
+        right[i] = compRight[i];
+      }
     }
 
     // 4b. Brick-wall limiter (ceiling=0.98, prevents any clipping)
@@ -347,6 +387,8 @@ export class Mixer {
       // Drum stems
       if (section.drums) {
         for (const [element, buffer] of Object.entries(section.drums)) {
+          // Skip internal metadata keys (e.g. _transition, _transitionOffsetBeats)
+          if (element.startsWith('_')) continue;
           if (!trackBuffers[element]) trackBuffers[element] = new Float32Array(totalSamples);
           WavWriter.overlay(trackBuffers[element], buffer, sectionOffset, 1.0);
         }

@@ -82,10 +82,12 @@ function highPass(samples, cutoffHz) {
 function svFilter(samples, cutoffHz, Q = 1, type = 'lowpass') {
   const output = new Float32Array(samples.length);
   const q = 1 / Q;
+  // Chamberlin SVF stability: f must be < 2 / (q + 1)
+  const maxF = 2 / (q + 1) - 0.01;
   let low = 0, band = 0, high = 0;
 
   for (let i = 0; i < samples.length; i++) {
-    const f = 2 * Math.sin(Math.PI * Math.min(cutoffHz, SAMPLE_RATE * 0.45) / SAMPLE_RATE);
+    const f = Math.min(2 * Math.sin(Math.PI * Math.min(cutoffHz, SAMPLE_RATE * 0.45) / SAMPLE_RATE), maxF);
     low += f * band;
     high = samples[i] - low - q * band;
     band += f * high;
@@ -114,11 +116,13 @@ function svFilter(samples, cutoffHz, Q = 1, type = 'lowpass') {
 function svFilterModulated(samples, cutoffFn, Q = 1, type = 'lowpass') {
   const output = new Float32Array(samples.length);
   const q = 1 / Q;
+  // Chamberlin SVF stability: f must be < 2 / (q + 1)
+  const maxF = 2 / (q + 1) - 0.01;
   let low = 0, band = 0, high = 0;
 
   for (let i = 0; i < samples.length; i++) {
     const cutoff = cutoffFn(i);
-    const f = 2 * Math.sin(Math.PI * Math.min(cutoff, SAMPLE_RATE * 0.45) / SAMPLE_RATE);
+    const f = Math.min(2 * Math.sin(Math.PI * Math.min(cutoff, SAMPLE_RATE * 0.45) / SAMPLE_RATE), maxF);
     low += f * band;
     high = samples[i] - low - q * band;
     band += f * high;
@@ -198,12 +202,12 @@ function bitcrush(samples, bits = 8) {
 export function generateKick(opts = {}) {
   const {
     duration = 0.5,
-    startFreq = 150,
-    endFreq = 40,
+    startFreq = 70,
+    endFreq = 30,
     attack = 0.005,
     decay = 0.3,
     gain = 0.9,
-    punch = 0.3,
+    punch = 0.05,
   } = opts;
 
   const numSamples = durationToSamples(duration);
@@ -337,6 +341,95 @@ export function generateClap(opts = {}) {
   return lowPass(highPass(output, 800), 5000);
 }
 
+// ─── Passion Engine: Sound Warmth Helpers ─────────────────────
+
+/**
+ * Map velocity to filter cutoff multiplier.
+ * Harder hits = brighter sound (more harmonics).
+ * velocity 0 → 0.5x cutoff, velocity 1 → 2x cutoff
+ */
+function velocityToFilterCutoff(baseCutoff, velocity) {
+  return baseCutoff * (0.5 + 1.5 * velocity);
+}
+
+/**
+ * Add attack noise transient to the beginning of a buffer.
+ * Simulates the natural "breath" of a real instrument attack.
+ * 10-30ms filtered noise burst at note onset.
+ */
+function addAttackNoise(buffer, { duration = 0.015, intensity = 0.15, filterCutoff = 4000 } = {}) {
+  const noiseSamples = Math.floor(duration * SAMPLE_RATE);
+  const output = new Float32Array(buffer.length);
+
+  // Generate filtered noise burst
+  let filterState = 0;
+  const alpha = 1 / (1 + SAMPLE_RATE / (2 * Math.PI * filterCutoff));
+
+  for (let i = 0; i < buffer.length; i++) {
+    output[i] = buffer[i];
+
+    if (i < noiseSamples) {
+      const env = 1 - i / noiseSamples; // Fast decay
+      const raw = noise() * env * intensity;
+      filterState += alpha * (raw - filterState);
+      output[i] += filterState;
+    }
+  }
+
+  return output;
+}
+
+/**
+ * Add slow amplitude breathing (LFO modulation on sustain portion).
+ * Prevents mechanical static-level sustain.
+ * @param {Float32Array} buffer
+ * @param {number} rate - LFO rate in Hz (default 1.5)
+ * @param {number} depth - Modulation depth 0-1 (default 0.05)
+ */
+function addAmplitudeBreathing(buffer, rate = 1.5, depth = 0.05) {
+  const output = new Float32Array(buffer.length);
+  for (let i = 0; i < buffer.length; i++) {
+    const t = i / SAMPLE_RATE;
+    const lfo = 1 - depth + depth * Math.sin(TWO_PI * rate * t);
+    output[i] = buffer[i] * lfo;
+  }
+  return output;
+}
+
+/**
+ * Apply portamento (pitch glide) between notes.
+ * Exponential pitch slide over glideDuration seconds.
+ * Applied to the beginning of the buffer.
+ */
+function applyPortamento(buffer, fromFreq, toFreq, glideDuration = 0.015) {
+  if (!fromFreq || fromFreq === toFreq) return buffer;
+
+  const glideSamples = Math.floor(glideDuration * SAMPLE_RATE);
+  const output = new Float32Array(buffer.length);
+  const ratio = toFreq / fromFreq;
+
+  for (let i = 0; i < buffer.length; i++) {
+    if (i < glideSamples) {
+      // Exponential interpolation from fromFreq to toFreq
+      const t = i / glideSamples;
+      const currentRatio = Math.pow(ratio, t);
+      // Pitch shift by resampling — approximate by time-stretching the phase
+      const srcIdx = i * (fromFreq / toFreq) * currentRatio;
+      const idx = Math.floor(srcIdx);
+      const frac = srcIdx - idx;
+      if (idx + 1 < buffer.length) {
+        output[i] = buffer[idx] * (1 - frac) + buffer[idx + 1] * frac;
+      } else {
+        output[i] = buffer[i];
+      }
+    } else {
+      output[i] = buffer[i];
+    }
+  }
+
+  return output;
+}
+
 // ─── Tonal Generators ─────────────────────────────────────────
 
 /**
@@ -415,6 +508,7 @@ export function generateBass(note, opts = {}) {
 
 /**
  * Generate a synth lead/melody sample.
+ * Passion Engine: dual-oscillator, velocity→timbre, attack noise, amplitude breathing.
  */
 export function generateSynth(note, opts = {}) {
   const {
@@ -429,6 +523,10 @@ export function generateSynth(note, opts = {}) {
     filterCutoff = 5000,
     vibrato = 0,            // Hz
     vibratoDepth = 0,       // Cents
+    velocity = 1.0,         // Passion Engine: velocity for timbre mapping
+    osc2Mix = 0.3,          // Passion Engine: second oscillator blend (0 = off)
+    osc2Detune = 5,         // Passion Engine: osc2 detuning in cents
+    warmth = true,          // Passion Engine: enable attack noise + breathing
   } = opts;
 
   const freq = typeof note === 'string' ? noteToFreq(note) : midiToFreq(note);
@@ -436,6 +534,11 @@ export function generateSynth(note, opts = {}) {
   const numSamples = durationToSamples(duration);
   const output = new Float32Array(numSamples);
   const oscFn = OSCILLATORS[waveform] || sine;
+
+  // Passion Engine: second oscillator with different waveform
+  const osc2Waveforms = { sawtooth: 'triangle', triangle: 'sine', sine: 'triangle', square: 'sawtooth' };
+  const osc2Fn = osc2Mix > 0 ? (OSCILLATORS[osc2Waveforms[waveform]] || triangle) : null;
+  const osc2DetuneRatio = Math.pow(2, osc2Detune / 1200);
 
   for (let i = 0; i < numSamples; i++) {
     const t = i / SAMPLE_RATE;
@@ -448,22 +551,44 @@ export function generateSynth(note, opts = {}) {
       modFreq *= Math.pow(2, vibMod / 1200);
     }
 
-    const phase = TWO_PI * modFreq * t;
-    output[i] = oscFn(phase) * env * gain;
+    const phase1 = TWO_PI * modFreq * t;
+    let sample = oscFn(phase1) * (1 - osc2Mix);
+
+    // Passion Engine: dual oscillator with slight detuning
+    if (osc2Fn && osc2Mix > 0) {
+      const phase2 = TWO_PI * modFreq * osc2DetuneRatio * t;
+      sample += osc2Fn(phase2) * osc2Mix;
+    }
+
+    output[i] = sample * env * gain;
   }
 
+  // Passion Engine: velocity→timbre — harder hits = brighter filter
+  const effectiveCutoff = velocityToFilterCutoff(filterCutoff, velocity);
+
   // SVF with filter envelope tracking amp ADSR: starts bright, decays to cutoff
-  return filterEnvelope(output, {
-    startCutoff: filterCutoff,
-    peakCutoff: Math.min(filterCutoff * 2, 16000),
+  let result = filterEnvelope(output, {
+    startCutoff: effectiveCutoff,
+    peakCutoff: Math.min(effectiveCutoff * 2, 16000),
     Q: 1.5,
     attack: attack,
     decay: decay + 0.1,
   });
+
+  // Passion Engine: attack noise transient + amplitude breathing
+  if (warmth) {
+    result = addAttackNoise(result, { duration: 0.012, intensity: 0.1, filterCutoff: 5000 });
+    if (duration > 0.15) {
+      result = addAmplitudeBreathing(result, 1.5, 0.04);
+    }
+  }
+
+  return result;
 }
 
 /**
  * Generate a pad/chord sample (multiple detuned voices).
+ * Passion Engine: velocity→timbre, attack noise transient.
  */
 export function generatePad(notes, opts = {}) {
   const {
@@ -476,6 +601,8 @@ export function generatePad(notes, opts = {}) {
     voices = 3,       // Unison voices per note
     detuneSpread = 15, // Cents between voices
     filterCutoff = 3000,
+    velocity = 1.0,    // Passion Engine: velocity for timbre mapping
+    warmth = true,     // Passion Engine: attack noise
   } = opts;
 
   const numSamples = durationToSamples(duration);
@@ -502,13 +629,23 @@ export function generatePad(notes, opts = {}) {
     }
   }
 
+  // Passion Engine: velocity→timbre mapping
+  const effectiveCutoff = velocityToFilterCutoff(filterCutoff, velocity);
+
   // SVF with slow LFO modulation for "breathing" movement
   const lfoRate = 0.5 + Math.random() * 1.5; // 0.5–2 Hz
-  const lfoDepth = filterCutoff * 0.3; // 30% depth
-  return svFilterModulated(output, (i) => {
+  const lfoDepth = effectiveCutoff * 0.3; // 30% depth
+  let result = svFilterModulated(output, (i) => {
     const lfo = Math.sin(TWO_PI * lfoRate * i / SAMPLE_RATE);
-    return filterCutoff + lfo * lfoDepth;
+    return effectiveCutoff + lfo * lfoDepth;
   }, 1.2);
+
+  // Passion Engine: subtle attack noise for natural onset
+  if (warmth) {
+    result = addAttackNoise(result, { duration: 0.02, intensity: 0.08, filterCutoff: 3000 });
+  }
+
+  return result;
 }
 
 /**
@@ -625,4 +762,9 @@ export function timeStretch(buffer, ratio) {
   return output;
 }
 
-export { SAMPLE_RATE, lowPass, highPass, svFilter, svFilterModulated, filterEnvelope, distortion, bitcrush, noise };
+export {
+  SAMPLE_RATE, lowPass, highPass, svFilter, svFilterModulated, filterEnvelope,
+  distortion, bitcrush, noise,
+  // Passion Engine exports
+  velocityToFilterCutoff, addAttackNoise, addAmplitudeBreathing, applyPortamento,
+};

@@ -37,12 +37,15 @@ The system is a **pipeline architecture** with a clean dependency DAG (no circul
 ```
 CLI (index.js) — command router, orchestrates full pipeline
   ↓
-Generator (generator.js) — pure-math audio synthesis (oscillators, envelopes, filters, drums, bass, synths, pads)
+Generator (generator.js) — pure-math audio synthesis (oscillators, envelopes, filters, drums, bass, dual-osc synths, pads + velocity→timbre, attack noise, amplitude breathing)
   ↓
 Catalog (catalog.js) — indexes samples with metadata (key, BPM, type, tags), persists as catalog.json
   ↓
 Composer (composer.js) — arranges full songs: song structures, drum patterns, chord progressions, melody, arps
-  │   uses: MarkovMelody (composition/markov-melody.js) — Markov chain melody generation with style matrices
+  │   uses: Arranger (composition/arranger.js) — energy curves, track activation, drum variation, transitions
+  │   uses: MotifMelody (composition/motif-melody.js) — motif-based melody with phrase templates, climax, breathing
+  │   uses: EmotionalChords (composition/emotional-chords.js) — per-section progressions, borrowed chords, harmonic rhythm
+  │   uses: MarkovMelody (composition/markov-melody.js) — Markov chain melody generation with style matrices (fallback)
   │   uses: Humanize (composition/humanize.js) — velocity/swing/timing/ghost notes per genre preset
   ↓
 Mixer (mixer.js) — stereo rendering with per-track gain/pan, genre-aware effects, brick-wall limiter; exports WAV + stems
@@ -52,7 +55,7 @@ Exporters (exporters/reaper-project.js, exporters/ableton-project.js) — DAW pr
 ```
 
 **Audio I/O** (foundational, no internal dependencies):
-- `utils/music-theory.js` — scales, chords, progressions, note/frequency conversion, `normalizeNoteName()`
+- `utils/music-theory.js` — scales, chords (incl. extended: min9, maj9, dom9, add9, min11, maj13), progressions, note/frequency conversion, `normalizeNoteName()`
 - `utils/wav-writer.js` — 16-bit PCM WAV encoder, mix/concat/overlay utilities
 - `utils/wav-reader.js` — WAV decoder (16/24-bit PCM, 32-bit float) → mono Float32Array
 - `utils/aiff-reader.js` — AIFF/AIFF-C decoder (Logic Pro .aif) → mono Float32Array

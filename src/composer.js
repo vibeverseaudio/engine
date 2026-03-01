@@ -13,7 +13,6 @@
 
 import {
   getProgression,
-  getScale,
   durationToSamples,
   pick,
   NOTE_NAMES,
@@ -31,11 +30,27 @@ import {
   SAMPLE_RATE,
 } from './generator.js';
 
+import { statSync } from 'fs';
 import { WavWriter } from './utils/wav-writer.js';
 import { MarkovMelody } from './composition/markov-melody.js';
 import { humanizePattern, humanizeVelocity, applySwing } from './composition/humanize.js';
 import { loadSampleAudio, transposeSample, fitToLength, normalizeSample, clearCache } from './sample-loader.js';
 import { similarity } from './analysis/sample-similarity.js';
+import {
+  generateEnergyCurve,
+  resolveTrackActivation,
+  variateDrumPattern,
+  generateTransition,
+  generateNoiseRiser,
+  getSectionVariation,
+  getBassPattern,
+} from './composition/arranger.js';
+import { generateMotifMelody } from './composition/motif-melody.js';
+import { selectProgressionsForSong, injectChromaticChord, getHarmonicRhythm } from './composition/emotional-chords.js';
+
+// Max file size for one-shot samples (~2s of mono 16-bit 44100Hz audio).
+// Filters out full tracks mislabeled as one-shots in the catalog.
+const MAX_ONESHOT_FILE_BYTES = 200_000;
 
 // ─── Song Structure Templates ─────────────────────────────────
 
@@ -86,6 +101,51 @@ const DRUM_PATTERNS = {
 };
 
 /**
+ * Find where the first hit ends in a sample by detecting the second onset.
+ * Uses energy envelope analysis: after the initial peak decays, a sharp
+ * energy rise signals a second hit. Returns the cutoff point (in samples).
+ */
+export function findFirstHitEnd(audio, maxSamples) {
+  const blockSize = 64;
+  const limit = Math.min(audio.length, maxSamples);
+  if (limit < blockSize * 4) return limit;
+
+  // Compute energy envelope
+  const numBlocks = Math.floor(limit / blockSize);
+  const envelope = new Float32Array(numBlocks);
+  for (let b = 0; b < numBlocks; b++) {
+    let sum = 0;
+    const off = b * blockSize;
+    for (let j = 0; j < blockSize; j++) sum += audio[off + j] * audio[off + j];
+    envelope[b] = Math.sqrt(sum / blockSize);
+  }
+
+  // Find peak energy (should be near the start — the attack)
+  let peakIdx = 0, peakVal = 0;
+  const peakScanBlocks = Math.min(numBlocks, Math.ceil(SAMPLE_RATE * 0.02 / blockSize));
+  for (let b = 0; b < peakScanBlocks; b++) {
+    if (envelope[b] > peakVal) { peakVal = envelope[b]; peakIdx = b; }
+  }
+  if (peakVal < 0.01) return limit;
+
+  // After the peak, find the local minimum (where the hit has decayed)
+  let minVal = peakVal, minIdx = peakIdx;
+  const searchStart = peakIdx + 1;
+  for (let b = searchStart; b < numBlocks; b++) {
+    if (envelope[b] < minVal) { minVal = envelope[b]; minIdx = b; }
+    // If energy starts rising significantly above the minimum, we found a second onset
+    if (b > minIdx && envelope[b] > minVal * 3 && envelope[b] > peakVal * 0.15) {
+      // Cut 5ms before the rise
+      const cutSample = Math.max(0, (minIdx * blockSize) - Math.floor(SAMPLE_RATE * 0.005));
+      // Don't cut shorter than 50ms (too short for a usable hit)
+      if (cutSample > Math.floor(SAMPLE_RATE * 0.05)) return cutSample;
+    }
+  }
+
+  return limit;
+}
+
+/**
  * Main composition engine.
  */
 export class Composer {
@@ -130,24 +190,29 @@ export class Composer {
   async resolveSamples() {
     if (!this.catalog || !this.useCatalogSamples) return;
 
-    // Only consider imported samples
-    const imported = this.catalog.samples.filter(s => s.source === 'imported');
+    // Consider imported and generated samples (exclude synth-generated library)
+    const imported = this.catalog.samples.filter(s => s.source === 'imported' || s.source === 'generated');
     if (imported.length === 0) return;
 
     // Map track types to compatible sample types
     const TYPE_ALIASES = {
-      kick:  ['kick', 'drums'],
-      snare: ['snare', 'drums'],
-      hihat: ['hihat', 'drums', 'percussion'],
-      clap:  ['clap', 'drums', 'percussion'],
+      kick:  ['kick'],
+      snare: ['snare'],
+      hihat: ['hihat', 'percussion'],
+      clap:  ['clap', 'percussion'],
       bass:  ['bass'],
-      synth: ['synth', 'keys', 'guitar', 'lead', 'pluck'],
+      synth: ['synth', 'keys', 'lead', 'pluck'],
       pad:   ['pad', 'strings', 'atmosphere', 'ambient', 'chord'],
     };
 
-    const trackTypes = ['kick', 'snare', 'hihat', 'clap', 'bass', 'synth', 'pad'];
+    // Note: 'pad' excluded — catalog pad samples are rhythmic (guitars, xylophones)
+    // and create delay-like artifacts when used as sustained chords. Synth fallback
+    // (generatePad) produces clean results. Users can still explicitly select via UI.
+    const trackTypes = ['kick', 'snare', 'hihat', 'clap', 'bass', 'synth'];
+    const usedIds = new Set();
 
-    const loadTasks = trackTypes.map(async (trackType) => {
+    // Resolve sequentially so each track excludes already-picked samples
+    for (const trackType of trackTypes) {
       const selectedId = this.sampleSelections[trackType];
       const kitSampleId = this.kit?.slots?.[trackType];
 
@@ -164,7 +229,7 @@ export class Composer {
         } else if (kitSample) {
           // Drift: pick from neighbors by similarity to kit sample
           const aliases = TYPE_ALIASES[trackType] || [trackType];
-          const candidates = imported.filter(s => aliases.includes(s.type) && s.id !== kitSampleId);
+          const candidates = imported.filter(s => aliases.includes(s.type) && s.id !== kitSampleId && !usedIds.has(s.id));
           if (candidates.length > 0) {
             // Score by similarity to kit sample (lower = more similar)
             const scored = candidates.map(s => ({
@@ -183,13 +248,44 @@ export class Composer {
       } else {
         // Auto-select: find candidates matching type aliases, prefer key/bpm compatibility
         const aliases = TYPE_ALIASES[trackType] || [trackType];
-        const candidates = imported.filter(s => aliases.includes(s.type));
-        if (candidates.length === 0) return;
+        let candidates = imported.filter(s => aliases.includes(s.type) && !usedIds.has(s.id));
+        if (candidates.length === 0) continue;
+
+        // Filter out loops for roles that need one-shots.
+        // Drum loops sound broken as triggered hits, bass loops have rhythmic
+        // transients that create echo-like artifacts, and pad loops with many
+        // onsets cause delay effects in chords. Synth fallback is cleaner.
+        const isDrum = ['kick', 'snare', 'hihat', 'clap'].includes(trackType);
+        const needsOneShot = isDrum || trackType === 'bass';
+        if (needsOneShot) {
+          const oneShots = candidates.filter(s =>
+            !(s.tags && s.tags.includes('loop'))
+          );
+          if (oneShots.length > 0) candidates = oneShots;
+          else continue; // No one-shots available → skip, will use synth fallback
+
+          // Also filter by file size to exclude full tracks mislabeled as one-shots.
+          // Many imported "one-shot" samples are actually multi-second tracks with
+          // dozens of internal onsets that create delay-like artifacts.
+          const shortSamples = candidates.filter(s => {
+            try { return statSync(s.filePath).size <= MAX_ONESHOT_FILE_BYTES; } catch { return false; }
+          });
+          if (shortSamples.length > 0) candidates = shortSamples;
+          // If all candidates are long, keep them — findFirstHitEnd will isolate first hit
+        }
+        // For pad (used as chords), prefer non-loop or sustained samples
+        if (trackType === 'pad') {
+          const nonLoops = candidates.filter(s =>
+            !(s.tags && s.tags.includes('loop'))
+          );
+          if (nonLoops.length > 0) candidates = nonLoops;
+          // If only loops available, keep them — chords fadein will smooth transients
+        }
 
         // Score candidates with random base for variety
-        const isDrum = ['kick', 'snare', 'hihat', 'clap'].includes(trackType);
         const scored = candidates.map(s => {
-          let score = Math.random() * 2; // Random base so equal-scoring samples vary
+          let score = Math.random() * 0.5; // Small random base for variety without dominating
+          if (s.type === trackType) score += 4; // Exact type match beats alias
           if (s.key && s.key === this.key) score += 10;
           if (s.bpm && Math.abs(s.bpm - this.bpm) <= 10) score += 5;
           if (s.bpm && Math.abs(s.bpm - this.bpm) <= 3) score += 3;
@@ -210,13 +306,12 @@ export class Composer {
         try {
           const audio = await loadSampleAudio(sample);
           this._resolvedSamples[trackType] = { sample, audio };
+          usedIds.add(sample.id);
         } catch (err) {
           console.warn(`   Warning: Failed to load ${trackType} sample: ${err.message}`);
         }
       }
-    });
-
-    await Promise.all(loadTasks);
+    }
 
     // Log what was resolved
     for (const [track, { sample }] of Object.entries(this._resolvedSamples)) {
@@ -231,17 +326,47 @@ export class Composer {
   compose() {
     console.log(`\n🎵 Composing in ${this.key} at ${this.bpm} BPM (${this.genre} style)`);
 
-    // Select chord progression
-    const progressionStyle = this.getProgressionStyle();
-    const progression = getProgression(this.key, progressionStyle);
-    console.log(`   Chord progression: ${progression.map(c => `${c.root}${c.type}`).join(' → ')}`);
-
     // Get song structure
     const sections = STRUCTURES[this.structure] || STRUCTURES.simple;
     console.log(`   Structure: ${sections.join(' → ')}`);
 
+    // --- Passion Engine: per-section chord progressions ---
+    const sectionProgressions = selectProgressionsForSong(this.key, this.genre, sections);
+
+    // Log the contrasting progressions
+    for (const [sect, prog] of Object.entries(sectionProgressions)) {
+      console.log(`   ${sect}: ${prog.chords.map(c => `${c.root}${c.type}`).join(' → ')} (${prog.emotion})`);
+    }
+
+    // Inject a borrowed chord in the final chorus for emotional impact (50% chance)
+    if (sectionProgressions.chorus && Math.random() > 0.5) {
+      const chords = sectionProgressions.chorus.chords;
+      if (chords.length >= 3) {
+        sectionProgressions.chorus.chords = injectChromaticChord(chords, this.key, chords.length - 2, 'borrowed');
+      }
+    }
+
+    // Fallback: global progression for sections not in the DB
+    const progressionStyle = this.getProgressionStyle();
+    const fallbackProgression = getProgression(this.key, progressionStyle);
+
     // Select drum pattern
     const drumPattern = this.getDrumPattern();
+
+    // --- Passion Engine: energy curve + track activation ---
+    const energyCurve = generateEnergyCurve(
+      sections,
+      (name) => this.getSectionBars(name),
+      this.genre
+    );
+    const trackActivation = resolveTrackActivation(energyCurve, this.genre);
+
+    // Count section occurrences for variation tracking
+    const sectionCounts = {};
+    const sectionTotalOccurrences = {};
+    for (const name of sections) {
+      sectionTotalOccurrences[name] = (sectionTotalOccurrences[name] || 0) + 1;
+    }
 
     // Generate the arrangement
     const arrangement = {
@@ -253,9 +378,44 @@ export class Composer {
       sections: [],
     };
 
-    for (const sectionName of sections) {
-      const section = this.composeSection(sectionName, progression, drumPattern);
+    let globalBar = 0;
+    for (let si = 0; si < sections.length; si++) {
+      const sectionName = sections[si];
+      const bars = this.getSectionBars(sectionName);
+
+      // Track occurrence count
+      sectionCounts[sectionName] = (sectionCounts[sectionName] || 0) + 1;
+      const occurrence = sectionCounts[sectionName];
+      const totalOccurrences = sectionTotalOccurrences[sectionName];
+
+      // Slice energy curve and activation for this section
+      const sectionEnergy = energyCurve.slice(globalBar, globalBar + bars);
+      const sectionActivation = trackActivation.slice(globalBar, globalBar + bars);
+
+      // Get variation parameters
+      const variation = getSectionVariation(sectionName, occurrence, totalOccurrences);
+
+      // Get per-section progression (or fallback)
+      const sectionProg = sectionProgressions[sectionName] || null;
+      const progression = sectionProg ? sectionProg.chords : fallbackProgression;
+      const harmonicRhythmType = sectionProg ? sectionProg.harmonicRhythmType : 'whole';
+
+      // Generate transition to next section
+      const nextSection = si < sections.length - 1 ? sections[si + 1] : null;
+      const transition = nextSection
+        ? generateTransition(sectionName, nextSection, this.barDuration, sectionEnergy[sectionEnergy.length - 1]?.energy || 0.5)
+        : null;
+
+      const section = this.composeSection(sectionName, progression, drumPattern, {
+        sectionEnergy,
+        sectionActivation,
+        variation,
+        transition,
+        occurrence,
+        harmonicRhythmType,
+      });
       arrangement.sections.push(section);
+      globalBar += bars;
     }
 
     // Calculate total duration
@@ -273,29 +433,81 @@ export class Composer {
 
   /**
    * Compose a single section of the song.
+   * @param {string} sectionName
+   * @param {Array} progression - Chord progression
+   * @param {string} drumPatternName - Drum pattern key
+   * @param {Object} opts - Passion engine data
    */
-  composeSection(sectionName, progression, drumPatternName) {
+  composeSection(sectionName, progression, drumPatternName, opts = {}) {
+    const {
+      sectionEnergy = null,
+      sectionActivation = null,
+      variation = {},
+      transition = null,
+      harmonicRhythmType = 'whole',
+    } = opts;
+
     const barsPerSection = this.getSectionBars(sectionName);
-    const intensity = this.getSectionIntensity(sectionName);
+    // Use average energy from curve, falling back to static intensity
+    const intensity = sectionEnergy
+      ? sectionEnergy.reduce((sum, e) => sum + e.energy, 0) / sectionEnergy.length
+      : this.getSectionIntensity(sectionName);
     const pattern = DRUM_PATTERNS[drumPatternName] || DRUM_PATTERNS.basic;
 
-    // Generate drum tracks for this section
-    const drumTracks = this.generateDrumSection(pattern, barsPerSection, intensity, sectionName);
+    // Generate drum tracks — energy-driven per-bar variation
+    const drumTracks = this.generateDrumSection(
+      pattern, barsPerSection, intensity, sectionName,
+      { sectionEnergy, sectionActivation, variation }
+    );
 
-    // Generate harmonic content
-    const chordTrack = this.generateChordSection(progression, barsPerSection, intensity, sectionName);
-    const bassTrack = this.generateBassSection(progression, barsPerSection, intensity, sectionName);
+    // Generate harmonic content — track activation determines inclusion
+    const chordsActive = sectionActivation
+      ? sectionActivation.some(a => a.chords?.active || a.pad?.active)
+      : true;
+    const chordTrack = chordsActive
+      ? this.generateChordSection(progression, barsPerSection, intensity, sectionName, { sectionEnergy, harmonicRhythmType })
+      : null;
 
-    // Generate melodic content for choruses and drops
+    const bassActive = sectionActivation
+      ? sectionActivation.some(a => a.bass?.active)
+      : sectionName !== 'intro' || intensity >= 0.5;
+    const bassTrack = bassActive
+      ? this.generateBassSection(progression, barsPerSection, intensity, sectionName, { sectionEnergy, variation, harmonicRhythmType })
+      : null;
+
+    // Melody: energy-driven threshold instead of hardcoded section names
+    const melodyActive = sectionActivation
+      ? sectionActivation.some(a => a.melody?.active)
+      : ['chorus', 'drop', 'bridge'].includes(sectionName);
     let melodyTrack = null;
-    if (['chorus', 'drop', 'bridge'].includes(sectionName)) {
-      melodyTrack = this.generateMelodySection(progression, barsPerSection, intensity);
+    if (melodyActive) {
+      melodyTrack = this.generateMelodySection(
+        progression, barsPerSection, intensity,
+        { sectionName, sectionEnergy, variation }
+      );
     }
 
-    // Generate arp for buildups and some verses
+    // Arp: energy-driven threshold
+    const arpActive = sectionActivation
+      ? sectionActivation.some(a => a.arp?.active)
+      : ['buildup', 'verse'].includes(sectionName) && Math.random() > 0.3;
     let arpTrack = null;
-    if (['buildup', 'verse'].includes(sectionName) && Math.random() > 0.3) {
-      arpTrack = this.generateArpSection(progression, barsPerSection, intensity);
+    if (arpActive) {
+      arpTrack = this.generateArpSection(progression, barsPerSection, intensity, { sectionEnergy });
+    }
+
+    // Add noise riser for buildup sections
+    if (sectionName === 'buildup') {
+      const riser = generateNoiseRiser(barsPerSection * this.barDuration, 0.25);
+      if (!drumTracks._transition) {
+        drumTracks._transition = riser;
+      }
+    }
+
+    // Embed transition audio into section
+    if (transition && transition.audio) {
+      drumTracks._transition = transition.audio;
+      drumTracks._transitionOffsetBeats = transition.offsetBeats;
     }
 
     return {
@@ -314,8 +526,10 @@ export class Composer {
   /**
    * Generate drum audio for a section.
    * Uses humanization engine for velocity variation, swing, and ghost notes.
+   * Passion Engine: per-bar energy, drum variation, track activation.
    */
-  generateDrumSection(pattern, bars, intensity, sectionName) {
+  generateDrumSection(pattern, bars, intensity, sectionName, opts = {}) {
+    const { sectionEnergy = null, sectionActivation = null, variation = {} } = opts;
     const totalSteps = bars * 16;
     const stepSamples = durationToSamples(this.stepDuration);
     const totalSamples = totalSteps * stepSamples;
@@ -327,6 +541,15 @@ export class Composer {
       return tracks;
     }
 
+    // Max one-shot durations (in seconds) — prevents long loops from stacking
+    // Hihat capped to one step so rapid patterns don't overlap
+    const MAX_HIT_DURATION = {
+      kick: 0.4, snare: 0.25, clap: 0.25, hihat: Math.min(0.1, this.stepDuration * 0.9),
+    };
+
+    // Also generate open hi-hat sound for variation
+    let openHatSound = null;
+
     // Generate each drum element
     for (const [element, steps] of Object.entries(pattern)) {
       const buffer = new Float32Array(totalSamples);
@@ -334,7 +557,31 @@ export class Composer {
       // Use catalog sample if resolved, otherwise synthesize
       let hitSound;
       if (this._resolvedSamples[element]) {
-        hitSound = normalizeSample(this._resolvedSamples[element].audio, 0.9);
+        let audio = this._resolvedSamples[element].audio;
+        const isGenerated = this._resolvedSamples[element].sample.source === 'generated';
+        // Isolate first hit from imported samples only — generated one-shots are already clean.
+        // findFirstHitEnd misreads harmonic complexity in synthesized sounds as second onsets.
+        if (!isGenerated) {
+          const maxSamples = Math.floor((MAX_HIT_DURATION[element] || 0.3) * SAMPLE_RATE);
+          const cutPoint = findFirstHitEnd(audio, maxSamples);
+          if (audio.length > cutPoint) {
+            const fadeLen = Math.min(Math.floor(SAMPLE_RATE * 0.02), Math.floor(cutPoint * 0.1));
+            const truncated = new Float32Array(cutPoint);
+            for (let i = 0; i < cutPoint; i++) {
+              let gain = 1.0;
+              if (i >= cutPoint - fadeLen) gain = (cutPoint - i) / fadeLen;
+              truncated[i] = audio[i] * gain;
+            }
+            audio = truncated;
+          }
+        } else {
+          // Generated samples: just enforce max duration
+          const maxSamples = Math.floor((MAX_HIT_DURATION[element] || 0.3) * SAMPLE_RATE);
+          if (audio.length > maxSamples) {
+            audio = audio.slice(0, maxSamples);
+          }
+        }
+        hitSound = normalizeSample(audio, 0.9);
       } else {
         switch (element) {
           case 'kick':  hitSound = generateKick(); break;
@@ -345,17 +592,45 @@ export class Composer {
         }
       }
 
+      // Generate open hi-hat for variation (used when addOpenHat is set)
+      if (element === 'hihat' && !openHatSound) {
+        openHatSound = this._resolvedSamples['hihat']
+          ? hitSound // Use same sample for catalog hats
+          : generateHiHat({ open: true });
+      }
+
       if (this.humanize) {
         // Humanized path: apply swing, velocity variation, ghost notes, micro-timing
         for (let bar = 0; bar < bars; bar++) {
-          const barPattern = steps.slice(0, 16); // Get one bar pattern
-          const events = humanizePattern(barPattern, stepSamples, this.genre);
+          // Per-bar energy from curve
+          const barEnergy = sectionEnergy ? sectionEnergy[bar]?.energy ?? intensity : intensity;
+
+          // Check track activation for this bar
+          if (sectionActivation && sectionActivation[bar]) {
+            const activation = sectionActivation[bar][element];
+            if (activation && !activation.active) continue; // Skip inactive bars
+          }
+
+          // Variate drum pattern per bar (fills, ghost notes, open hats)
+          const variedPattern = variateDrumPattern(
+            steps.slice(0, 16), bar, bars, barEnergy, element
+          );
+
+          const events = humanizePattern(variedPattern, stepSamples, this.genre);
+
+          // Use open hat sound for variation on later verses
+          const useOpenHat = element === 'hihat' && variation.addOpenHat && bar % 2 === 1;
+          const sound = useOpenHat && openHatSound ? openHatSound : hitSound;
 
           for (const event of events) {
             const globalOffset = bar * 16 * stepSamples + event.offset;
             if (globalOffset >= 0 && globalOffset < totalSamples) {
-              const gain = event.velocity * intensity;
-              WavWriter.overlay(buffer, hitSound, Math.floor(globalOffset), gain);
+              // Scale gain by activation fade and energy
+              let gain = event.velocity * barEnergy;
+              if (sectionActivation && sectionActivation[bar]?.[element]) {
+                gain *= sectionActivation[bar][element].gain;
+              }
+              WavWriter.overlay(buffer, sound, Math.floor(globalOffset), gain);
             }
           }
         }
@@ -382,47 +657,99 @@ export class Composer {
   /**
    * Generate chord/pad audio for a section.
    */
-  generateChordSection(progression, bars, intensity, sectionName) {
+  generateChordSection(progression, bars, intensity, sectionName, opts = {}) {
+    const { sectionEnergy = null, harmonicRhythmType = 'whole' } = opts;
     const barSamples = durationToSamples(this.barDuration);
     const totalSamples = bars * barSamples;
     const buffer = new Float32Array(totalSamples);
+
+    // Build chord schedule from harmonic rhythm
+    const harmonicBeats = getHarmonicRhythm(harmonicRhythmType, progression.length);
+    const chordSchedule = []; // [{ chord, startBeat, durationBeats }]
+    let beatCursor = 0;
+    for (let ci = 0; ci < progression.length; ci++) {
+      chordSchedule.push({
+        chord: progression[ci],
+        startBeat: beatCursor,
+        durationBeats: harmonicBeats[ci],
+      });
+      beatCursor += harmonicBeats[ci];
+    }
+    const totalChordBeats = beatCursor;
 
     // Skip chords for some sections
     if (sectionName === 'breakdown' && intensity < 0.3) return null;
 
     const resolved = this._resolvedSamples['pad'];
 
+    // Helper: get chord for a given beat position using harmonic rhythm schedule
+    const getChordAtBeat = (beat) => {
+      const cycleBeat = beat % totalChordBeats;
+      for (const entry of chordSchedule) {
+        if (cycleBeat >= entry.startBeat && cycleBeat < entry.startBeat + entry.durationBeats) {
+          return entry.chord;
+        }
+      }
+      return chordSchedule[0].chord;
+    };
+
     if (resolved) {
       // Use catalog pad sample, pitch-shifted per chord
       const baseSample = resolved.audio;
       const baseKey = resolved.sample.key;
 
+      // Fade-in to smooth rhythmic transients (strumming, etc.)
+      const fadeInSamples = Math.floor(SAMPLE_RATE * 0.05);
+
       for (let bar = 0; bar < bars; bar++) {
-        const chordIdx = bar % progression.length;
-        const chord = progression[chordIdx];
+        const barEnergy = sectionEnergy ? sectionEnergy[bar]?.energy ?? intensity : intensity;
+        const chord = getChordAtBeat(bar * 4); // 4 beats per bar
 
         let audio = baseKey ? transposeSample(baseSample, baseKey, chord.root) : baseSample;
         audio = fitToLength(audio, barSamples);
-        audio = normalizeSample(audio, 0.3 * intensity);
+        audio = normalizeSample(audio, 0.3 * barEnergy);
+
+        // Apply fade-in to prevent sharp attacks from loops
+        for (let i = 0; i < Math.min(fadeInSamples, audio.length); i++) {
+          audio[i] *= i / fadeInSamples;
+        }
+
         WavWriter.overlay(buffer, audio, bar * barSamples, 1.0);
       }
     } else {
-      // Synthesis fallback
-      const chordDuration = this.barDuration;
+      // Synthesis fallback — respects harmonic rhythm
+      const beatSamples = durationToSamples(this.beatDuration);
+      const totalBeats = bars * 4;
 
-      for (let bar = 0; bar < bars; bar++) {
-        const chordIdx = bar % progression.length;
-        const chord = progression[chordIdx];
+      for (let beat = 0; beat < totalBeats; ) {
+        const chord = getChordAtBeat(beat);
+        const bar = Math.floor(beat / 4);
+        const barEnergy = sectionEnergy ? sectionEnergy[bar]?.energy ?? intensity : intensity;
+
+        // Find how many beats this chord lasts from current position
+        const cycleBeat = beat % totalChordBeats;
+        let chordDurationBeats = 4; // default
+        for (const entry of chordSchedule) {
+          if (cycleBeat >= entry.startBeat && cycleBeat < entry.startBeat + entry.durationBeats) {
+            chordDurationBeats = entry.startBeat + entry.durationBeats - cycleBeat;
+            break;
+          }
+        }
+        // Don't exceed section boundary
+        chordDurationBeats = Math.min(chordDurationBeats, totalBeats - beat);
+
+        const chordDuration = chordDurationBeats * this.beatDuration;
 
         const padAudio = generatePad(chord.notes, {
           duration: chordDuration,
-          gain: 0.3 * intensity,
+          gain: 0.3 * barEnergy,
           attack: sectionName === 'intro' ? 0.5 : 0.2,
           release: 0.3,
-          filterCutoff: 1500 + 2000 * intensity,
+          filterCutoff: 1500 + 2000 * barEnergy,
         });
 
-        WavWriter.overlay(buffer, padAudio, bar * barSamples, 1.0);
+        WavWriter.overlay(buffer, padAudio, beat * beatSamples, 1.0);
+        beat += chordDurationBeats;
       }
     }
 
@@ -432,7 +759,8 @@ export class Composer {
   /**
    * Generate bass line audio for a section.
    */
-  generateBassSection(progression, bars, intensity, sectionName) {
+  generateBassSection(progression, bars, intensity, sectionName, opts = {}) {
+    const { sectionEnergy = null, variation = {}, harmonicRhythmType = 'whole' } = opts;
     const barSamples = durationToSamples(this.barDuration);
     const totalSamples = bars * barSamples;
     const buffer = new Float32Array(totalSamples);
@@ -440,24 +768,60 @@ export class Composer {
     if (sectionName === 'intro' && intensity < 0.5) return null;
 
     const beatSamples = durationToSamples(this.beatDuration);
+
+    // Build chord schedule from harmonic rhythm
+    const harmonicBeats = getHarmonicRhythm(harmonicRhythmType, progression.length);
+    let totalChordBeats = 0;
+    const chordSchedule = [];
+    for (let ci = 0; ci < progression.length; ci++) {
+      chordSchedule.push({ chord: progression[ci], startBeat: totalChordBeats, durationBeats: harmonicBeats[ci] });
+      totalChordBeats += harmonicBeats[ci];
+    }
+    const getChordAtBeat = (beat) => {
+      const cycleBeat = beat % totalChordBeats;
+      for (const entry of chordSchedule) {
+        if (cycleBeat >= entry.startBeat && cycleBeat < entry.startBeat + entry.durationBeats) {
+          return entry.chord;
+        }
+      }
+      return chordSchedule[0].chord;
+    };
+
     const resolved = this._resolvedSamples['bass'];
 
     if (resolved) {
       // Use catalog sample, pitch-shifted per chord root
-      const baseSample = resolved.audio;
+      let baseSample = resolved.audio;
       const baseKey = resolved.sample.key;
       const noteDurationSamples = durationToSamples(this.beatDuration * 0.9);
+      const isGenerated = resolved.sample.source === 'generated';
+
+      // Isolate first hit from imported samples only — generated one-shots are clean.
+      if (!isGenerated) {
+        const maxBassSamples = Math.floor(SAMPLE_RATE * 0.8);
+        const cutPoint = findFirstHitEnd(baseSample, maxBassSamples);
+        if (baseSample.length > cutPoint) {
+          const fadeLen = Math.min(Math.floor(SAMPLE_RATE * 0.02), Math.floor(cutPoint * 0.1));
+          const truncated = new Float32Array(cutPoint);
+          for (let i = 0; i < cutPoint; i++) {
+            let gain = 1.0;
+            if (i >= cutPoint - fadeLen) gain = (cutPoint - i) / fadeLen;
+            truncated[i] = baseSample[i] * gain;
+          }
+          baseSample = truncated;
+        }
+      }
 
       for (let bar = 0; bar < bars; bar++) {
-        const chordIdx = bar % progression.length;
-        const chord = progression[chordIdx];
-        const pattern = [1, 0, 0.7, 0];
+        const barEnergy = sectionEnergy ? sectionEnergy[bar]?.energy ?? intensity : intensity;
+        const beatPattern = getBassPattern(barEnergy, variation.busierBass);
 
         for (let beat = 0; beat < 4; beat++) {
-          if (pattern[beat] > 0) {
+          if (beatPattern[beat] > 0) {
+            const chord = getChordAtBeat(bar * 4 + beat);
             let audio = baseKey ? transposeSample(baseSample, baseKey, chord.root) : baseSample;
             audio = fitToLength(audio, noteDurationSamples);
-            audio = normalizeSample(audio, 0.6 * intensity * pattern[beat]);
+            audio = normalizeSample(audio, 0.6 * barEnergy * beatPattern[beat]);
             const offset = bar * barSamples + beat * beatSamples;
             WavWriter.overlay(buffer, audio, offset, 1.0);
           }
@@ -470,17 +834,17 @@ export class Composer {
                        this.genre === 'rock' ? 'pluck' : 'sub';
 
       for (let bar = 0; bar < bars; bar++) {
-        const chordIdx = bar % progression.length;
-        const chord = progression[chordIdx];
-        const bassNote = `${chord.root}2`;
-        const pattern = [1, 0, 0.7, 0];
+        const barEnergy = sectionEnergy ? sectionEnergy[bar]?.energy ?? intensity : intensity;
+        const beatPattern = getBassPattern(barEnergy, variation.busierBass);
 
         for (let beat = 0; beat < 4; beat++) {
-          if (pattern[beat] > 0) {
+          if (beatPattern[beat] > 0) {
+            const chord = getChordAtBeat(bar * 4 + beat);
+            const bassNote = `${chord.root}2`;
             const bassAudio = generateBass(bassNote, {
               duration: this.beatDuration * 0.9,
               type: bassType,
-              gain: 0.6 * intensity * pattern[beat],
+              gain: 0.6 * barEnergy * beatPattern[beat],
             });
             const offset = bar * barSamples + beat * beatSamples;
             WavWriter.overlay(buffer, bassAudio, offset, 1.0);
@@ -493,10 +857,11 @@ export class Composer {
   }
 
   /**
-   * Generate a melody line for chorus/drop sections.
-   * Uses Markov chain melody generation with chord awareness when enabled.
+   * Generate a melody line for a section.
+   * Uses motif-based melody as primary generator, Markov chain as fallback.
    */
-  generateMelodySection(progression, bars, intensity) {
+  generateMelodySection(progression, bars, intensity, opts = {}) {
+    const { sectionName = 'chorus', sectionEnergy = null, variation = {} } = opts;
     const barSamples = durationToSamples(this.barDuration);
     const totalSamples = bars * barSamples;
     const buffer = new Float32Array(totalSamples);
@@ -514,79 +879,65 @@ export class Composer {
       return buffer;
     }
 
-    if (this.useMarkov && this.markov) {
-      // Markov chain melody: generates musically coherent phrases
-      const rhythmStyle = this.genre === 'lofi' ? 'legato' :
-                          this.genre === 'edm' ? 'staccato' :
-                          this.genre === 'hiphop' ? 'syncopated' : 'flowing';
+    // --- Motif-based melody (primary) ---
+    const scaleForGenre = this.genre === 'lofi' ? 'pentatonicMinor' :
+                          this.genre === 'edm' ? 'minor' :
+                          this.genre === 'hiphop' ? 'pentatonicMinor' :
+                          this.genre === 'blues' ? 'blues' : 'major';
 
-      const contour = pick(['arch', 'wave', 'ascending', 'flat']);
-      const stepsPerChord = Math.floor(16 * bars / progression.length);
-      const melody = this.markov.generateMelody(bars, {
-        rhythmStyle,
-        contour,
-        useMotifs: true,
-        chords: progression,
-        stepsPerChord,
+    const melodyEvents = generateMotifMelody({
+      key: this.key,
+      scaleName: scaleForGenre,
+      progression,
+      bars,
+      genre: this.genre,
+      sectionName,
+      variation,
+    });
+
+    // Genre-aware synth voicing
+    const melodyWaveform = this.genre === 'edm' ? 'sawtooth' :
+                           this.genre === 'lofi' ? 'sine' : 'triangle';
+
+    for (const event of melodyEvents) {
+      if (!event.note || event.isRest) continue;
+
+      // Per-bar energy for dynamic expression
+      const barIdx = Math.floor(event.stepIndex / 16);
+      const barEnergy = sectionEnergy && sectionEnergy[barIdx]
+        ? sectionEnergy[barIdx].energy : intensity;
+
+      const velocity = this.humanize
+        ? humanizeVelocity(event.velocity, event.stepIndex, { variation: 0.15 })
+        : event.velocity;
+
+      let timingOffset = 0;
+      if (this.humanize) {
+        timingOffset = applySwing(event.stepIndex, stepSamples, this.genre === 'lofi' ? 0.15 : 0.05);
+      }
+
+      const melodyCutoff = this.genre === 'lofi' ? 1500 + 800 * barEnergy :
+                           this.genre === 'jazz' ? 2000 + 1000 * barEnergy :
+                           this.genre === 'edm' ? 3000 + 2000 * barEnergy :
+                           2500 + 1500 * barEnergy;
+
+      // Variable note duration from motif rhythm
+      const noteDuration = (event.duration || 2) * this.stepDuration;
+
+      const noteAudio = generateSynth(event.note, {
+        duration: noteDuration,
+        waveform: melodyWaveform,
+        gain: 0.3 * barEnergy * velocity,
+        attack: this.genre === 'lofi' ? 0.03 : 0.01,
+        decay: 0.1,
+        sustain: 0.5,
+        release: this.genre === 'lofi' ? 0.2 : 0.1,
+        filterCutoff: melodyCutoff,
       });
 
-      for (const event of melody) {
-        if (!event.note) continue; // Rest or tie
-
-        const velocity = this.humanize
-          ? humanizeVelocity(event.velocity, event.stepIndex, { variation: 0.15 })
-          : event.velocity;
-
-        // Apply swing timing if humanization is on
-        let timingOffset = 0;
-        if (this.humanize) {
-          timingOffset = applySwing(event.stepIndex, stepSamples, this.genre === 'lofi' ? 0.15 : 0.05);
-        }
-
-        const noteAudio = generateSynth(event.note, {
-          duration: this.stepDuration * 2, // 8th note duration
-          waveform: this.genre === 'edm' ? 'sawtooth' : 'triangle',
-          gain: 0.3 * intensity * velocity,
-          attack: 0.01,
-          decay: 0.1,
-          sustain: 0.5,
-          release: 0.1,
-          filterCutoff: 3000 + 2000 * intensity,
-        });
-
-        const offset = event.stepIndex * stepSamples + timingOffset;
-        if (offset >= 0 && offset < totalSamples) {
-          WavWriter.overlay(buffer, noteAudio, Math.floor(offset), 1.0);
-        }
-      }
-    } else {
-      // Fallback: original simple melody generation
-      const scale = getScale(this.key, 'pentatonicMajor');
-      const eighthSamples = durationToSamples(this.beatDuration / 2);
-      let prevNoteIdx = Math.floor(scale.length / 2);
-
-      for (let bar = 0; bar < bars; bar++) {
-        for (let eighth = 0; eighth < 8; eighth++) {
-          if (Math.random() > 0.3) {
-            const step = pick([-2, -1, -1, 0, 1, 1, 2]);
-            prevNoteIdx = Math.max(0, Math.min(scale.length - 1, prevNoteIdx + step));
-            const noteName = `${scale[prevNoteIdx]}5`;
-
-            const noteAudio = generateSynth(noteName, {
-              duration: this.beatDuration * 0.4,
-              waveform: 'triangle',
-              gain: 0.3 * intensity,
-              attack: 0.01,
-              decay: 0.1,
-              sustain: 0.5,
-              release: 0.1,
-              filterCutoff: 3000 + 2000 * intensity,
-            });
-
-            const offset = bar * barSamples + eighth * eighthSamples;
-            WavWriter.overlay(buffer, noteAudio, offset, 1.0);
-          }
-        }
+      const offset = event.stepIndex * stepSamples + timingOffset;
+      if (offset >= 0 && offset < totalSamples) {
+        WavWriter.overlay(buffer, noteAudio, Math.floor(offset), 1.0);
       }
     }
 
@@ -596,12 +947,16 @@ export class Composer {
   /**
    * Generate an arpeggio section.
    */
-  generateArpSection(progression, bars, intensity) {
+  generateArpSection(progression, bars, intensity, opts = {}) {
+    const { sectionEnergy = null } = opts;
     const barSamples = durationToSamples(this.barDuration);
     const totalSamples = bars * barSamples;
     const buffer = new Float32Array(totalSamples);
 
+    const arpPattern = pick(['up', 'updown', 'random']); // Consistent pattern per section
+
     for (let bar = 0; bar < bars; bar++) {
+      const barEnergy = sectionEnergy ? sectionEnergy[bar]?.energy ?? intensity : intensity;
       const chordIdx = bar % progression.length;
       const chord = progression[chordIdx];
 
@@ -615,10 +970,10 @@ export class Composer {
         bpm: this.bpm,
         noteValue: '1/16',
         duration: this.barDuration,
-        pattern: pick(['up', 'updown', 'random']),
+        pattern: arpPattern,
         waveform: 'square',
-        gain: 0.2 * intensity,
-        filterCutoff: 2000 + 3000 * intensity,
+        gain: 0.2 * barEnergy,
+        filterCutoff: 2000 + 3000 * barEnergy,
       });
 
       WavWriter.overlay(buffer, arpAudio, bar * barSamples, 1.0);

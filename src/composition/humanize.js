@@ -19,7 +19,7 @@ const HUMANIZE_PRESETS = {
     swing: 0.15,           // Moderate swing
     velocityVariation: 0.2, // Wide dynamics
     timingJitter: 0.012,    // Loose timing (in fraction of step)
-    ghostNoteChance: 0.15,  // Frequent ghost notes
+    ghostNoteChance: 0,     // Disabled — causes delay-like doubling
     accentStrength: 0.3,    // Soft accents
     driftAmount: 0.005,     // Slight tempo drift
   },
@@ -27,7 +27,7 @@ const HUMANIZE_PRESETS = {
     swing: 0.2,
     velocityVariation: 0.25,
     timingJitter: 0.015,
-    ghostNoteChance: 0.2,
+    ghostNoteChance: 0,
     accentStrength: 0.35,
     driftAmount: 0.003,
   },
@@ -35,7 +35,7 @@ const HUMANIZE_PRESETS = {
     swing: 0.0,             // No swing - straight time
     velocityVariation: 0.08, // Tight dynamics
     timingJitter: 0.003,     // Very tight timing
-    ghostNoteChance: 0.05,
+    ghostNoteChance: 0,
     accentStrength: 0.4,
     driftAmount: 0.0,
   },
@@ -43,7 +43,7 @@ const HUMANIZE_PRESETS = {
     swing: 0.08,
     velocityVariation: 0.1,
     timingJitter: 0.005,
-    ghostNoteChance: 0.08,
+    ghostNoteChance: 0,
     accentStrength: 0.35,
     driftAmount: 0.001,
   },
@@ -51,7 +51,7 @@ const HUMANIZE_PRESETS = {
     swing: 0.05,
     velocityVariation: 0.15,
     timingJitter: 0.008,
-    ghostNoteChance: 0.1,
+    ghostNoteChance: 0,
     accentStrength: 0.3,
     driftAmount: 0.002,
   },
@@ -59,7 +59,7 @@ const HUMANIZE_PRESETS = {
     swing: 0.03,
     velocityVariation: 0.2,
     timingJitter: 0.01,
-    ghostNoteChance: 0.08,
+    ghostNoteChance: 0,
     accentStrength: 0.4,
     driftAmount: 0.004,
   },
@@ -67,7 +67,7 @@ const HUMANIZE_PRESETS = {
     swing: 0.25,
     velocityVariation: 0.3,
     timingJitter: 0.02,
-    ghostNoteChance: 0.25,
+    ghostNoteChance: 0,
     accentStrength: 0.25,
     driftAmount: 0.008,
   },
@@ -75,7 +75,7 @@ const HUMANIZE_PRESETS = {
     swing: 0.1,
     velocityVariation: 0.15,
     timingJitter: 0.006,
-    ghostNoteChance: 0.12,
+    ghostNoteChance: 0,
     accentStrength: 0.4,
     driftAmount: 0.001,
   },

@@ -115,12 +115,12 @@ export function autoGenerateKit(catalog, opts = {}) {
   }
 
   const TYPE_ALIASES = {
-    kick:  ['kick', 'drums'],
-    snare: ['snare', 'drums'],
-    hihat: ['hihat', 'drums', 'percussion'],
-    clap:  ['clap', 'drums', 'percussion'],
+    kick:  ['kick'],
+    snare: ['snare'],
+    hihat: ['hihat', 'percussion'],
+    clap:  ['clap', 'percussion'],
     bass:  ['bass'],
-    synth: ['synth', 'keys', 'guitar', 'lead', 'pluck'],
+    synth: ['synth', 'keys', 'lead', 'pluck'],
     pad:   ['pad', 'strings', 'atmosphere', 'ambient', 'chord'],
   };
 

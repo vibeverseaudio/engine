@@ -13,6 +13,8 @@
 
 import {
   getProgression,
+  getScale,
+  getChord,
   durationToSamples,
   pick,
   NOTE_NAMES,
@@ -45,7 +47,7 @@ import {
   getSectionVariation,
   getBassPattern,
 } from './composition/arranger.js';
-import { generateMotifMelody } from './composition/motif-melody.js';
+import { generateMotifMelody, generateSeedMotif } from './composition/motif-melody.js';
 import { selectProgressionsForSong, injectChromaticChord, getHarmonicRhythm } from './composition/emotional-chords.js';
 
 // Max file size for one-shot samples (~2s of mono 16-bit 44100Hz audio).
@@ -440,6 +442,23 @@ export class Composer {
     );
     const trackActivation = resolveTrackActivation(energyCurve, this.genre);
 
+    // --- Passion Engine: generate seed motif ONCE for the entire song ---
+    // This gives the song melodic identity — every section develops this same motif
+    const scaleForMotif = this.genre === 'lofi' ? 'pentatonicMinor' :
+                          this.genre === 'edm' ? 'minor' :
+                          this.genre === 'hiphop' ? 'pentatonicMinor' :
+                          this.genre === 'blues' ? 'blues' : 'major';
+    const motifScale = getScale(this.key, scaleForMotif);
+    const motifScaleNotes = [];
+    for (let oct = 3; oct <= 6; oct++) {
+      for (const note of motifScale) motifScaleNotes.push(`${note}${oct}`);
+    }
+    const firstChord = sectionProgressions.verse?.chords[0]?.notes
+      || sectionProgressions.chorus?.chords[0]?.notes
+      || getChord(this.key, 'major', 4);
+    this._songSeedMotif = generateSeedMotif(firstChord, motifScaleNotes, this.genre);
+    console.log(`   Seed motif: ${this._songSeedMotif.intervals.join(',')} (${this._songSeedMotif.length} notes)`);
+
     // Count section occurrences for variation tracking
     const sectionCounts = {};
     const sectionTotalOccurrences = {};
@@ -567,7 +586,7 @@ export class Composer {
     if (melodyActive) {
       melodyTrack = this.generateMelodySection(
         progression, barsPerSection, intensity,
-        { sectionName, sectionEnergy, variation }
+        { sectionName, sectionEnergy, variation, occurrence: opts.occurrence }
       );
     }
 
@@ -594,6 +613,40 @@ export class Composer {
       drumTracks._transitionOffsetBeats = transition.offsetBeats;
     }
 
+    // Handle silence-gap transitions (buildup → drop)
+    // Mute the last beat of all tracks to create dramatic silence before the drop
+    if (transition && transition.type === 'silence-gap') {
+      const silenceSamples = durationToSamples(transition.silenceDuration);
+      const sectionSamples = durationToSamples(barsPerSection * this.barDuration);
+      const muteStart = sectionSamples - silenceSamples;
+      const fadeSamples = Math.floor(SAMPLE_RATE * 0.01); // 10ms fade-out to avoid click
+
+      // Mute all drum tracks
+      for (const [element, buf] of Object.entries(drumTracks)) {
+        if (element.startsWith('_') || !(buf instanceof Float32Array)) continue;
+        for (let i = muteStart; i < buf.length; i++) {
+          if (i < muteStart + fadeSamples) {
+            buf[i] *= 1.0 - (i - muteStart) / fadeSamples;
+          } else {
+            buf[i] = 0;
+          }
+        }
+      }
+
+      // Mute harmonic tracks
+      const harmonicBufs = [chordTrack, bassTrack, melodyTrack, arpTrack];
+      for (const buf of harmonicBufs) {
+        if (!buf) continue;
+        for (let i = muteStart; i < buf.length; i++) {
+          if (i < muteStart + fadeSamples) {
+            buf[i] *= 1.0 - (i - muteStart) / fadeSamples;
+          } else {
+            buf[i] = 0;
+          }
+        }
+      }
+    }
+
     return {
       name: sectionName,
       bars: barsPerSection,
@@ -604,6 +657,8 @@ export class Composer {
       bass: bassTrack,
       melody: melodyTrack,
       arp: arpTrack,
+      // Energy data for section-aware mixing
+      energyCurve: sectionEnergy || [],
     };
   }
 
@@ -945,7 +1000,7 @@ export class Composer {
    * Uses motif-based melody as primary generator, Markov chain as fallback.
    */
   generateMelodySection(progression, bars, intensity, opts = {}) {
-    const { sectionName = 'chorus', sectionEnergy = null, variation = {} } = opts;
+    const { sectionName = 'chorus', sectionEnergy = null, variation = {}, occurrence = 1 } = opts;
     const barSamples = durationToSamples(this.barDuration);
     const totalSamples = bars * barSamples;
     const buffer = new Float32Array(totalSamples);
@@ -977,6 +1032,8 @@ export class Composer {
       genre: this.genre,
       sectionName,
       variation,
+      seedMotif: this._songSeedMotif || null,
+      occurrence,
     });
 
     // Genre-aware synth voicing

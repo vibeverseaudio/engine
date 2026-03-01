@@ -107,8 +107,31 @@ export class Mixer {
     this.masterEffects = opts.masterEffects || {};  // { eq: {enabled,..}, compressor: {..} }
   }
 
+  // ─── Section-Aware Send Level Modulation ───────────────────
+
+  /**
+   * Compute modulated send levels based on section energy and type.
+   * Low energy → more reverb (space), high energy → tighter.
+   * High energy → more delay (rhythmic interest).
+   */
+  getSectionSendMod(sectionName, energy) {
+    // Reverb: breakdowns get huge reverb, drops get tight, everything else scales inversely with energy
+    const reverbMod = sectionName === 'breakdown' ? 1.6 :
+                      sectionName === 'drop' ? 0.3 :
+                      sectionName === 'intro' ? 1.4 :
+                      sectionName === 'outro' ? 1.3 :
+                      1.0 - energy * 0.5;
+
+    // Delay: chorus/drop get rhythmic delay, breakdowns get none
+    const delayMod = sectionName === 'breakdown' ? 0.3 :
+                     energy > 0.7 ? 1.3 : 1.0;
+
+    return { reverbMod, delayMod };
+  }
+
   /**
    * Render a composed arrangement to stereo audio buffers.
+   * Now section-aware: reverb/delay sends, sidechain, and master bus vary per section.
    * @param {Object} arrangement - Output from Composer.compose()
    * @returns {{ left: Float32Array, right: Float32Array }}
    */
@@ -117,10 +140,33 @@ export class Mixer {
     const genre = this.genre || arrangement.genre || 'pop';
     const preset = GENRE_PRESETS[genre] || DEFAULT_PRESET;
     const effectiveTrackEffects = resolveTrackEffects(genre, this.trackEffects);
+    const sampleRate = this.sampleRate;
+
+    // Build a sample-level section map: for each sample index, what section are we in?
+    const sectionRanges = []; // [{ name, intensity, startSample, endSample }]
+    let sectionOffset = 0;
+    for (const section of arrangement.sections) {
+      const sectionSamples = durationToSamples(section.duration);
+      sectionRanges.push({
+        name: section.name,
+        intensity: section.intensity,
+        startSample: sectionOffset,
+        endSample: sectionOffset + sectionSamples,
+      });
+      sectionOffset += sectionSamples;
+    }
+
+    // Helper: get section info at a sample index
+    const getSectionAt = (sampleIdx) => {
+      for (const range of sectionRanges) {
+        if (sampleIdx >= range.startSample && sampleIdx < range.endSample) return range;
+      }
+      return sectionRanges[sectionRanges.length - 1] || { name: 'verse', intensity: 0.5 };
+    };
 
     // Phase 1: Flatten all tracks across sections into full-length buffers
     const trackBuffers = {};
-    let sectionOffset = 0;
+    sectionOffset = 0;
 
     for (const section of arrangement.sections) {
       const sectionSamples = durationToSamples(section.duration);
@@ -129,7 +175,6 @@ export class Mixer {
       // Drums
       if (section.drums) {
         for (const [element, buffer] of Object.entries(section.drums)) {
-          // Skip internal metadata keys (e.g. _transition, _transitionOffsetBeats)
           if (element.startsWith('_')) continue;
           if (buffer) {
             if (!trackBuffers[element]) trackBuffers[element] = new Float32Array(totalSamples);
@@ -166,18 +211,21 @@ export class Mixer {
       sectionOffset += sectionSamples;
     }
 
-    // Phase 2: Per-track EQ + build reverb/delay send buses
+    // Phase 2: Per-track processing + section-aware send buses
     const reverbBus = new Float32Array(totalSamples);
     const delayBus = new Float32Array(totalSamples);
     const left = new Float32Array(totalSamples);
     const right = new Float32Array(totalSamples);
+
+    // EDM-style sidechain should only pump during drops/choruses, not breakdowns/intros
+    const sidechainSections = new Set(['chorus', 'drop', 'verse']);
 
     for (const [trackName, buffer] of Object.entries(trackBuffers)) {
       const sends = TRACK_SENDS[trackName] || { reverb: 0.0, delay: 0.0, eq: {} };
       const level = this.levels[trackName] || { gain: 0.5, pan: 0 };
       const fx = effectiveTrackEffects[trackName] || {};
 
-      // Per-track EQ: merge genre preset eq with TRACK_SENDS eq
+      // Per-track EQ
       let processed = buffer;
       if (fx.eq?.enabled === false) {
         // Skip EQ
@@ -208,26 +256,53 @@ export class Mixer {
         processed = bitcrusher(processed, fx.bitcrusher);
       }
 
-      // Sidechain compression (duck against kick)
+      // Section-aware sidechain: only duck during high-energy sections
+      // When section names don't match known sections, use raw kick (for explicit trackEffects)
       if (fx.sidechain?.enabled && trackBuffers.kick && trackName !== 'kick') {
-        processed = sidechainCompress(processed, trackBuffers.kick, fx.sidechain);
-      }
-
-      // Add to reverb send bus — honor send level overrides from genre presets
-      const reverbSend = fx.reverb?.enabled === false ? 0
-        : fx.reverb?.sendLevel ?? sends.reverb;
-      if (reverbSend > 0) {
-        for (let i = 0; i < totalSamples; i++) {
-          reverbBus[i] += processed[i] * reverbSend;
+        const hasKnownSections = sectionRanges.some(r => sidechainSections.has(r.name));
+        let kickSignal;
+        if (hasKnownSections) {
+          // Create a section-masked kick signal for sidechain
+          kickSignal = new Float32Array(totalSamples);
+          for (let i = 0; i < totalSamples; i++) {
+            const section = getSectionAt(i);
+            if (sidechainSections.has(section.name)) {
+              kickSignal[i] = trackBuffers.kick[i];
+            }
+          }
+        } else {
+          kickSignal = trackBuffers.kick;
         }
+        processed = sidechainCompress(processed, kickSignal, fx.sidechain);
       }
 
-      // Add to delay send bus — honor send level overrides from genre presets
-      const delaySend = fx.delay?.enabled === false ? 0
+      // Section-aware reverb/delay sends
+      const baseReverbSend = fx.reverb?.enabled === false ? 0
+        : fx.reverb?.sendLevel ?? sends.reverb;
+      const baseDelaySend = fx.delay?.enabled === false ? 0
         : fx.delay?.sendLevel ?? sends.delay;
-      if (delaySend > 0) {
+
+      if (baseReverbSend > 0 || baseDelaySend > 0) {
+        // Modulate send levels per-section for dynamic space
+        let currentSection = null;
+        let currentMod = { reverbMod: 1.0, delayMod: 1.0 };
+
         for (let i = 0; i < totalSamples; i++) {
-          delayBus[i] += processed[i] * delaySend;
+          // Refresh section lookup every 4096 samples (~93ms) for efficiency
+          if (i % 4096 === 0 || currentSection === null) {
+            const section = getSectionAt(i);
+            if (!currentSection || section.name !== currentSection.name) {
+              currentSection = section;
+              currentMod = this.getSectionSendMod(section.name, section.intensity);
+            }
+          }
+
+          if (baseReverbSend > 0) {
+            reverbBus[i] += processed[i] * baseReverbSend * currentMod.reverbMod;
+          }
+          if (baseDelaySend > 0) {
+            delayBus[i] += processed[i] * baseDelaySend * currentMod.delayMod;
+          }
         }
       }
 
@@ -242,16 +317,14 @@ export class Mixer {
     const delayReturn = stereoDelay(delayBus, preset.delay);
 
     for (let i = 0; i < totalSamples; i++) {
-      // Reverb return — true stereo from plate reverb
       left[i] += reverbReturn.left[i] * 0.7;
       right[i] += reverbReturn.right[i] * 0.7;
-      // Delay return
       left[i] += delayReturn[i] * 0.35;
       right[i] += delayReturn[i] * 0.35;
     }
 
-    // Phase 4: Master bus processing
-    this.applyMasterBus(left, right, preset, genre);
+    // Phase 4: Section-aware master bus processing
+    this.applyMasterBus(left, right, preset, genre, sectionRanges);
 
     return { left, right };
   }
@@ -273,9 +346,45 @@ export class Mixer {
   }
 
   /**
-   * Apply master bus processing: normalize → EQ → compression → soft clip → final normalize.
+   * Get section-specific master bus parameters.
+   * High-energy sections get heavier compression and brighter EQ.
    */
-  applyMasterBus(left, right, preset, genre) {
+  getSectionMasterParams(sectionName, intensity) {
+    // Compression: drops/choruses compressed hard, breakdowns/intros light
+    const compParams = {
+      intro:     { threshold: -4, ratio: 1.5, makeupGain: 1.2 },
+      verse:     { threshold: -6, ratio: 2.0, makeupGain: 1.4 },
+      chorus:    { threshold: -8, ratio: 2.5, makeupGain: 1.6 },
+      drop:      { threshold: -10, ratio: 3.0, makeupGain: 1.8 },
+      bridge:    { threshold: -5, ratio: 1.8, makeupGain: 1.3 },
+      buildup:   { threshold: -6, ratio: 2.0, makeupGain: 1.5 },
+      breakdown: { threshold: -4, ratio: 1.5, makeupGain: 1.2 },
+      outro:     { threshold: -4, ratio: 1.5, makeupGain: 1.2 },
+    };
+
+    // EQ boost: choruses/drops get high-end sparkle and low-end punch
+    const eqMod = {
+      intro:     { lowGain: -1, midGain: 0, highGain: -1 },
+      verse:     { lowGain: 0, midGain: 0, highGain: 0 },
+      chorus:    { lowGain: 1, midGain: 0, highGain: 2 },
+      drop:      { lowGain: 3, midGain: -1, highGain: 1 },
+      bridge:    { lowGain: 0, midGain: 1, highGain: 0 },
+      buildup:   { lowGain: -1, midGain: 0, highGain: 1 },
+      breakdown: { lowGain: -2, midGain: 0, highGain: -1 },
+      outro:     { lowGain: -1, midGain: 0, highGain: -2 },
+    };
+
+    return {
+      comp: compParams[sectionName] || compParams.verse,
+      eqMod: eqMod[sectionName] || eqMod.verse,
+    };
+  }
+
+  /**
+   * Apply master bus processing: normalize → section-aware EQ → section-aware compression → soft clip → final normalize.
+   * When sectionRanges are available, compression and EQ vary per section for dynamic contrast.
+   */
+  applyMasterBus(left, right, preset, genre, sectionRanges = []) {
     // 1. Normalize peaks
     let peak = 0;
     for (let i = 0; i < left.length; i++) {
@@ -289,38 +398,84 @@ export class Mixer {
       right[i] *= totalGain;
     }
 
-    // 2. Master EQ
-    const masterEq = preset.masterEq || {};
-    const eqLeft = eq3Band(left, masterEq);
-    const eqRight = eq3Band(right, masterEq);
+    // 2 & 3. Section-aware EQ + compression
+    // Process each section separately for proper compression behavior per section
+    if (sectionRanges.length > 0) {
+      for (const range of sectionRanges) {
+        const start = range.startSample;
+        const end = Math.min(range.endSample, left.length);
+        const len = end - start;
+        if (len <= 0) continue;
 
-    // 3. Master compression (glue compressor)
-    const compLeft = compressor(eqLeft, {
-      threshold: -6,
-      ratio: 2,
-      attack: 30,
-      release: 100,
-      makeupGain: 1.5,
-    });
-    const compRight = compressor(eqRight, {
-      threshold: -6,
-      ratio: 2,
-      attack: 30,
-      release: 100,
-      makeupGain: 1.5,
-    });
+        const params = this.getSectionMasterParams(range.name, range.intensity);
+        const masterEq = preset.masterEq || {};
 
-    // 4. Soft clip (skip for clean genres that rely on per-track coloration)
-    const cleanGenres = ['jazz', 'pop', 'lofi'];
-    if (!cleanGenres.includes(genre)) {
-      for (let i = 0; i < left.length; i++) {
-        left[i] = Math.tanh(compLeft[i] * 1.1) / 1.1;
-        right[i] = Math.tanh(compRight[i] * 1.1) / 1.1;
+        // Merge base genre EQ with section-specific modulation
+        const sectionEq = {
+          lowGain: (masterEq.lowGain || 0) + params.eqMod.lowGain,
+          midGain: (masterEq.midGain || 0) + params.eqMod.midGain,
+          highGain: (masterEq.highGain || 0) + params.eqMod.highGain,
+        };
+
+        // Extract section slice
+        const sliceL = left.slice(start, end);
+        const sliceR = right.slice(start, end);
+
+        // Section EQ
+        const eqL = eq3Band(sliceL, sectionEq);
+        const eqR = eq3Band(sliceR, sectionEq);
+
+        // Section compression
+        const compL = compressor(eqL, {
+          threshold: params.comp.threshold,
+          ratio: params.comp.ratio,
+          attack: 30,
+          release: 100,
+          makeupGain: params.comp.makeupGain,
+        });
+        const compR = compressor(eqR, {
+          threshold: params.comp.threshold,
+          ratio: params.comp.ratio,
+          attack: 30,
+          release: 100,
+          makeupGain: params.comp.makeupGain,
+        });
+
+        // Write back
+        for (let i = 0; i < len; i++) {
+          left[start + i] = compL[i];
+          right[start + i] = compR[i];
+        }
+
+        // Crossfade at section boundaries (8ms) to prevent clicks
+        const crossfadeSamples = Math.floor(this.sampleRate * 0.008);
+        if (start > 0) {
+          for (let i = 0; i < Math.min(crossfadeSamples, len); i++) {
+            const fade = i / crossfadeSamples;
+            left[start + i] *= fade;
+            right[start + i] *= fade;
+          }
+        }
       }
     } else {
+      // Fallback: uniform processing (no section data)
+      const masterEq = preset.masterEq || {};
+      const eqLeft = eq3Band(left, masterEq);
+      const eqRight = eq3Band(right, masterEq);
+      const compLeft = compressor(eqLeft, { threshold: -6, ratio: 2, attack: 30, release: 100, makeupGain: 1.5 });
+      const compRight = compressor(eqRight, { threshold: -6, ratio: 2, attack: 30, release: 100, makeupGain: 1.5 });
       for (let i = 0; i < left.length; i++) {
         left[i] = compLeft[i];
         right[i] = compRight[i];
+      }
+    }
+
+    // 4. Soft clip (skip for clean genres)
+    const cleanGenres = ['jazz', 'pop', 'lofi'];
+    if (!cleanGenres.includes(genre)) {
+      for (let i = 0; i < left.length; i++) {
+        left[i] = Math.tanh(left[i] * 1.1) / 1.1;
+        right[i] = Math.tanh(right[i] * 1.1) / 1.1;
       }
     }
 

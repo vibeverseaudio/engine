@@ -125,7 +125,13 @@ describe('Mixer with effects', () => {
   });
 
   it('disable reverb send per track', () => {
-    const baseline = new Mixer({ sampleRate: SAMPLE_RATE }).render(makeArrangement());
+    const withReverb = new Mixer({
+      sampleRate: SAMPLE_RATE,
+      trackEffects: {
+        snare: { reverb: { sendLevel: 0.2 } },
+        melody: { reverb: { sendLevel: 0.25 } },
+      },
+    }).render(makeArrangement());
     const noReverb = new Mixer({
       sampleRate: SAMPLE_RATE,
       trackEffects: {
@@ -133,18 +139,23 @@ describe('Mixer with effects', () => {
         melody: { reverb: { enabled: false } },
       },
     }).render(makeArrangement());
-    assert.ok(stereoMaxDiff(baseline, noReverb) > 0.0001, 'disabling reverb should change output');
+    assert.ok(stereoMaxDiff(withReverb, noReverb) > 0.0001, 'disabling reverb should change output');
   });
 
   it('disable delay send per track', () => {
-    const baseline = new Mixer({ sampleRate: SAMPLE_RATE }).render(makeArrangement());
+    const withDelay = new Mixer({
+      sampleRate: SAMPLE_RATE,
+      trackEffects: {
+        melody: { delay: { sendLevel: 0.2 } },
+      },
+    }).render(makeArrangement());
     const noDelay = new Mixer({
       sampleRate: SAMPLE_RATE,
       trackEffects: {
         melody: { delay: { enabled: false } },
       },
     }).render(makeArrangement());
-    assert.ok(stereoMaxDiff(baseline, noDelay) > 0.0001, 'disabling delay should change output');
+    assert.ok(stereoMaxDiff(withDelay, noDelay) > 0.0001, 'disabling delay should change output');
   });
 
   it('multiple effects chained on one track', () => {

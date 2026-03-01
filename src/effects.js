@@ -52,6 +52,11 @@ class Allpass {
     this.delay.write(input + this.gain * output);
     return output;
   }
+
+  /** Read-only tap into the allpass delay buffer (no state mutation). */
+  tap(offset) {
+    return this.delay.read(offset);
+  }
 }
 
 // ─── Dattorro Plate Reverb ───────────────────────────────────
@@ -155,12 +160,12 @@ export function plateReverb(input, params = {}) {
     tankDelay2R.write(tapR);
     tank1R = tankDelay2R.read(3161) * decay;
 
-    // Stereo output tapped from multiple points in tank
+    // Stereo output tapped from multiple points in tank (read-only, no state mutation)
     const outL = tankDelay1L.read(266) + tankDelay1L.read(2974)
-               - tankAP2L.process(tankDelay2L.read(1913))
+               - tankAP2L.tap(1400)
                + tankDelay2R.read(1996);
     const outR = tankDelay1R.read(353) + tankDelay1R.read(3627)
-               - tankAP2R.process(tankDelay2R.read(1228))
+               - tankAP2R.tap(1700)
                + tankDelay2L.read(2111);
 
     // Mix dry/wet

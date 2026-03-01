@@ -340,6 +340,45 @@ export function insertBreathing(events) {
 // ─── Main Melody Generator ──────────────────────────────────
 
 /**
+ * Develop a seed motif differently based on section type.
+ * Verse: keep it close to original (fragmented, subtle variation).
+ * Chorus/Drop: bigger, more energy (transpose up, extend, build climax).
+ * Bridge: inversion and rhythmic displacement for contrast.
+ * Intro/Outro: simplified fragments.
+ *
+ * @param {Object} seed - The song's seed motif
+ * @param {string} sectionName - Section type
+ * @param {number} occurrence - Which occurrence of this section (1-indexed)
+ * @returns {Object} Developed motif
+ */
+export function developMotifForSection(seed, sectionName, occurrence = 1) {
+  switch (sectionName) {
+    case 'chorus':
+    case 'drop':
+      // Chorus: transpose up for lift, extend for grandeur
+      return extendMotif(transposeMotif(seed, 2 + (occurrence > 1 ? 1 : 0)), 2);
+    case 'verse':
+      // Verse: keep close to original; later verses get rhythmic variation
+      return occurrence > 1 ? rhythmDisplaceMotif(seed, 1) : seed;
+    case 'bridge':
+      // Bridge: invert the contour for contrast
+      return invertMotif(seed);
+    case 'buildup':
+      // Buildup: fragment + sequence upward
+      return sequenceMotif(fragmentMotif(seed, 3), 2);
+    case 'breakdown':
+      // Breakdown: stripped-back fragment
+      return fragmentMotif(seed, 3);
+    case 'intro':
+    case 'outro':
+      // Bookends: gentle fragment
+      return fragmentMotif(seed, Math.min(seed.length, 4));
+    default:
+      return seed;
+  }
+}
+
+/**
  * Generate a complete motif-based melody for a section.
  *
  * @param {Object} opts
@@ -350,6 +389,8 @@ export function insertBreathing(events) {
  * @param {string} opts.genre - Genre name
  * @param {string} opts.sectionName - Section type
  * @param {Object} opts.variation - Section variation params
+ * @param {Object} [opts.seedMotif] - Pre-generated seed motif for persistence across sections
+ * @param {number} [opts.occurrence] - Which occurrence of this section type (1-indexed)
  * @returns {{ note: string|null, velocity: number, stepIndex: number, duration: number }[]}
  */
 export function generateMotifMelody(opts) {
@@ -361,6 +402,8 @@ export function generateMotifMelody(opts) {
     genre = 'pop',
     sectionName = 'chorus',
     variation = {},
+    seedMotif = null,
+    occurrence = 1,
   } = opts;
 
   // Build full scale across octaves
@@ -377,9 +420,12 @@ export function generateMotifMelody(opts) {
   const baseCenter = Math.floor(scaleNotes.length / 2);
   const center = Math.max(4, Math.min(scaleNotes.length - 5, baseCenter + registerOffset));
 
-  // Generate seed motif
+  // Use provided seed motif (for persistence) or generate a new one
   const chordNotes = progression[0]?.notes || getChord(key, 'major', 4);
-  const seed = generateSeedMotif(chordNotes, scaleNotes, genre);
+  const baseSeed = seedMotif || generateSeedMotif(chordNotes, scaleNotes, genre);
+
+  // Develop the motif differently per section type
+  const seed = seedMotif ? developMotifForSection(baseSeed, sectionName, occurrence) : baseSeed;
 
   // Snap starting position to nearest chord tone for stronger harmonic grounding
   // Search ±2 so register offset still dominates the section's pitch range

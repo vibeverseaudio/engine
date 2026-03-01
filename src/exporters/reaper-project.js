@@ -129,13 +129,13 @@ export async function generateReaperProject(opts) {
 
   // Master track
   lines.push(`  <MASTERPLAYSPEEDENV`);
-  lines.push(`    DFLT 1 0`);
-  lines.push(`    LFO 0`);
+  lines.push(`    ACT 0`);
+  lines.push(`    VIS 0 1 1`);
+  lines.push(`    LANEHEIGHT 0 0`);
   lines.push(`    ARM 0`);
   lines.push(`    DEFSHAPE 0 -1 -1`);
   lines.push(`  >`);
-  lines.push(`  <MASTERSEL 0`);
-  lines.push(`  >`);
+  lines.push(`  MASTER_SEL 0`);
 
   // Generate a track for each stem
   for (let i = 0; i < stems.length; i++) {

@@ -7,7 +7,7 @@ import { readFile } from 'fs/promises';
 import { extname } from 'path';
 import { decodeWav } from './utils/wav-reader.js';
 import { decodeAiff } from './utils/aiff-reader.js';
-import { pitchShift, timeStretch, SAMPLE_RATE } from './generator.js';
+import { pitchShift, SAMPLE_RATE } from './generator.js';
 import { pitchShiftRatio } from './utils/music-theory.js';
 
 const MAX_CACHE_SIZE = 50;
@@ -77,27 +77,19 @@ export function transposeSample(audioData, fromKey, toKey) {
  * @returns {Float32Array}
  */
 export function fitToLength(audioData, targetSamples) {
-  const ratio = audioData.length / targetSamples;
+  // Sample is longer — always truncate with fade-out (no time-stretch artifacts)
+  if (audioData.length > targetSamples) {
+    return truncateWithFade(audioData, targetSamples);
+  }
 
-  // Close enough — use as-is
-  if (ratio > 0.9 && ratio < 1.1) {
-    if (audioData.length > targetSamples) {
-      return truncateWithFade(audioData, targetSamples);
-    }
-    // Slightly short — pad with silence
+  // Sample is shorter — pad with silence
+  if (audioData.length < targetSamples) {
     const padded = new Float32Array(targetSamples);
     padded.set(audioData);
     return padded;
   }
 
-  // Sample is longer — truncate with fade-out
-  if (ratio > 1.1 && ratio < 3.0) {
-    return truncateWithFade(audioData, targetSamples);
-  }
-
-  // Significant mismatch — time-stretch
-  const stretchRatio = targetSamples / audioData.length;
-  return timeStretch(audioData, stretchRatio);
+  return audioData;
 }
 
 /**

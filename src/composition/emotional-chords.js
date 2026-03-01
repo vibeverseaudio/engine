@@ -36,6 +36,7 @@ const SECTION_PROGRESSIONS = {
       name: 'moody-minor',
       degrees: [[1, 'minor'], [4, 'minor'], [6, 'major'], [5, 'major']],
       emotion: 'melancholy', energy: 0.35, harmonicRhythm: 'whole',
+      mode: 'minor',
     },
     {
       name: 'jazz-walk',
@@ -105,6 +106,7 @@ const SECTION_PROGRESSIONS = {
       name: 'power-drop',
       degrees: [[1, 'minor'], [6, 'major'], [7, 'major'], [4, 'minor']],
       emotion: 'intense', energy: 1.0, harmonicRhythm: 'whole',
+      mode: 'minor',
     },
     {
       name: 'euphoric-drop',
@@ -184,8 +186,18 @@ export function getHarmonicRhythm(rhythmType, chordCount) {
 export function getBorrowedChord(key, degree, borrowFrom = 'minor') {
   const scale = getScale(key, borrowFrom);
   const root = scale[(degree - 1) % scale.length];
-  // Borrowed chords from minor are typically major (bVI, bVII) or minor (iv)
-  const type = degree === 4 ? 'minor' : 'major';
+  // Diatonic chord qualities in natural minor: i, ii°, III, iv, v, VI, VII
+  const MINOR_CHORD_TYPES = {
+    1: 'minor', 2: 'dim', 3: 'major', 4: 'minor',
+    5: 'minor', 6: 'major', 7: 'major',
+  };
+  // Diatonic chord qualities in major: I, ii, iii, IV, V, vi, vii°
+  const MAJOR_CHORD_TYPES = {
+    1: 'major', 2: 'minor', 3: 'minor', 4: 'major',
+    5: 'major', 6: 'minor', 7: 'dim',
+  };
+  const typeMap = borrowFrom === 'minor' ? MINOR_CHORD_TYPES : MAJOR_CHORD_TYPES;
+  const type = typeMap[((degree - 1) % 7) + 1] || 'major';
   return {
     root,
     type,
@@ -227,10 +239,11 @@ export function getSecondaryDominant(key, targetDegree) {
  *
  * @param {string} key - Song key
  * @param {Array} degrees - [[degree, chordType], ...]
+ * @param {string} mode - Scale mode for root derivation ('major' or 'minor')
  * @returns {Array<{ root: string, type: string, notes: string[] }>}
  */
-function realizeProgression(key, degrees) {
-  const scale = getScale(key, 'major');
+function realizeProgression(key, degrees, mode = 'major') {
+  const scale = getScale(key, mode);
   return degrees.map(([degree, chordType]) => {
     const root = scale[(degree - 1) % scale.length];
     return {
@@ -297,7 +310,7 @@ export function selectProgressionsForSong(key, genre, sectionNames) {
       choice = sectionDB[Math.floor(Math.random() * sectionDB.length)];
     }
 
-    const chords = realizeProgression(key, choice.degrees);
+    const chords = realizeProgression(key, choice.degrees, choice.mode || 'major');
     const harmonicRhythm = getHarmonicRhythm(choice.harmonicRhythm, chords.length);
 
     result[section] = {

@@ -539,24 +539,29 @@ export class Composer {
       { sectionEnergy, sectionActivation, variation }
     );
 
-    // Generate harmonic content — track activation determines inclusion
+    // Generate harmonic content — track activation based on majority of bars
+    const activeBars = (trackName) => sectionActivation
+      ? sectionActivation.filter(a => a[trackName]?.active).length
+      : 0;
+    const activationThreshold = sectionActivation ? sectionActivation.length * 0.4 : 0;
+
     const chordsActive = sectionActivation
-      ? sectionActivation.some(a => a.chords?.active || a.pad?.active)
+      ? (activeBars('chords') + activeBars('pad')) / 2 >= activationThreshold
       : true;
     const chordTrack = chordsActive
       ? this.generateChordSection(progression, barsPerSection, intensity, sectionName, { sectionEnergy, harmonicRhythmType })
       : null;
 
     const bassActive = sectionActivation
-      ? sectionActivation.some(a => a.bass?.active)
+      ? activeBars('bass') >= activationThreshold
       : sectionName !== 'intro' || intensity >= 0.5;
     const bassTrack = bassActive
       ? this.generateBassSection(progression, barsPerSection, intensity, sectionName, { sectionEnergy, variation, harmonicRhythmType })
       : null;
 
-    // Melody: energy-driven threshold instead of hardcoded section names
+    // Melody: energy-driven threshold based on majority of bars
     const melodyActive = sectionActivation
-      ? sectionActivation.some(a => a.melody?.active)
+      ? activeBars('melody') >= activationThreshold
       : ['chorus', 'drop', 'bridge'].includes(sectionName);
     let melodyTrack = null;
     if (melodyActive) {
@@ -566,9 +571,9 @@ export class Composer {
       );
     }
 
-    // Arp: energy-driven threshold
+    // Arp: energy-driven threshold based on majority of bars
     const arpActive = sectionActivation
-      ? sectionActivation.some(a => a.arp?.active)
+      ? activeBars('arp') >= activationThreshold
       : ['buildup', 'verse'].includes(sectionName) && Math.random() > 0.3;
     let arpTrack = null;
     if (arpActive) {

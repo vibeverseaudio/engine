@@ -61,7 +61,8 @@ export function generateEnergyCurve(sections, getBars, genre) {
           energy = currentEnergy + (target - currentEnergy) * easeInOut(progress);
           break;
         case 'ramp-down':
-          energy = currentEnergy + (target - currentEnergy) * easeInOut(progress);
+          // Ease-out: fast decay early, slow taper at end (concave curve)
+          energy = currentEnergy + (target - currentEnergy) * (1 - Math.pow(1 - progress, 3));
           break;
         case 'sustain':
           // Quick rise to target, then hold
@@ -81,9 +82,10 @@ export function generateEnergyCurve(sections, getBars, genre) {
           energy = target;
       }
 
-      // Apply genre sharpness
+      // Apply genre sharpness — higher exponent = sharper contrast
+      // e.g. sharpness=1.5: 0.3^1.5 ≈ 0.16 (sharper drop-off for low energy)
       if (sharpness > 1) {
-        energy = Math.pow(energy, 1 / sharpness);
+        energy = Math.pow(energy, sharpness);
       }
 
       const isTransitionBar = bar === bars - 1 && si < sections.length - 1;

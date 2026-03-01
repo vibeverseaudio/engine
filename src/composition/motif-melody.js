@@ -381,6 +381,22 @@ export function generateMotifMelody(opts) {
   const chordNotes = progression[0]?.notes || getChord(key, 'major', 4);
   const seed = generateSeedMotif(chordNotes, scaleNotes, genre);
 
+  // Snap starting position to nearest chord tone for stronger harmonic grounding
+  // Search ±2 so register offset still dominates the section's pitch range
+  const chordRootNames = chordNotes.map(n => n.replace(/\d$/, ''));
+  let startDegree = center;
+  let bestDist = Infinity;
+  for (let i = Math.max(0, center - 2); i <= Math.min(scaleNotes.length - 1, center + 2); i++) {
+    const noteName = scaleNotes[i].replace(/\d$/, '');
+    if (chordRootNames.includes(noteName)) {
+      const dist = Math.abs(i - center);
+      if (dist < bestDist) {
+        bestDist = dist;
+        startDegree = i;
+      }
+    }
+  }
+
   // Select phrase template
   const templateFn = selectTemplate(sectionName);
   const phraseStatements = templateFn(seed);
@@ -389,7 +405,7 @@ export function generateMotifMelody(opts) {
   const totalSteps = bars * 16;
   const events = [];
   let stepCursor = 0;
-  let currentDegree = center;
+  let currentDegree = startDegree;
   let phraseRepeat = 0;
 
   while (stepCursor < totalSteps) {

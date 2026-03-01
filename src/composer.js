@@ -145,6 +145,83 @@ export function findFirstHitEnd(audio, maxSamples) {
   return limit;
 }
 
+// ─── Genre-Specific Arp Configuration ─────────────────────────
+
+const ARP_CONFIGS = {
+  pop: {
+    patterns: ['up', 'updown'],
+    noteValues: ['1/8', '1/16'],
+    waveforms: ['triangle', 'sine'],
+    octaveOffset: [1, 2],
+    gainRange: [0.15, 0.25],
+    filterRange: [2000, 5000],
+  },
+  edm: {
+    patterns: ['up', 'updown', 'down'],
+    noteValues: ['1/16', '1/32'],
+    waveforms: ['sawtooth', 'square'],
+    octaveOffset: [2, 3],
+    gainRange: [0.2, 0.35],
+    filterRange: [3000, 8000],
+  },
+  lofi: {
+    patterns: ['up', 'random'],
+    noteValues: ['1/8', '1/4'],
+    waveforms: ['triangle', 'sine'],
+    octaveOffset: [1, 2],
+    gainRange: [0.1, 0.18],
+    filterRange: [1200, 2500],
+  },
+  hiphop: {
+    patterns: ['up', 'random', 'down'],
+    noteValues: ['1/8', '1/16'],
+    waveforms: ['sine', 'triangle'],
+    octaveOffset: [1, 2],
+    gainRange: [0.12, 0.22],
+    filterRange: [1500, 3500],
+  },
+  trap: {
+    patterns: ['up', 'updown', 'random'],
+    noteValues: ['1/16', '1/32'],
+    waveforms: ['square', 'sawtooth'],
+    octaveOffset: [2, 3],
+    gainRange: [0.15, 0.28],
+    filterRange: [2500, 6000],
+  },
+  rock: {
+    patterns: ['up', 'updown'],
+    noteValues: ['1/8', '1/16'],
+    waveforms: ['sawtooth', 'square'],
+    octaveOffset: [1, 2],
+    gainRange: [0.18, 0.3],
+    filterRange: [2000, 5000],
+  },
+  house: {
+    patterns: ['up', 'updown', 'down'],
+    noteValues: ['1/16'],
+    waveforms: ['sawtooth', 'triangle'],
+    octaveOffset: [2],
+    gainRange: [0.2, 0.3],
+    filterRange: [3000, 7000],
+  },
+  dnb: {
+    patterns: ['up', 'random', 'updown'],
+    noteValues: ['1/16', '1/32'],
+    waveforms: ['sawtooth', 'square'],
+    octaveOffset: [2, 3],
+    gainRange: [0.2, 0.3],
+    filterRange: [3000, 8000],
+  },
+  jazz: {
+    patterns: ['up', 'random'],
+    noteValues: ['1/8', '1/4'],
+    waveforms: ['sine', 'triangle'],
+    octaveOffset: [1],
+    gainRange: [0.1, 0.18],
+    filterRange: [1500, 3000],
+  },
+};
+
 /**
  * Main composition engine.
  */
@@ -328,10 +405,12 @@ export class Composer {
 
     // Get song structure
     const sections = STRUCTURES[this.structure] || STRUCTURES.simple;
+    this._lastStructure = sections;
     console.log(`   Structure: ${sections.join(' → ')}`);
 
     // --- Passion Engine: per-section chord progressions ---
     const sectionProgressions = selectProgressionsForSong(this.key, this.genre, sections);
+    this._lastProgressions = sectionProgressions;
 
     // Log the contrasting progressions
     for (const [sect, prog] of Object.entries(sectionProgressions)) {
@@ -945,7 +1024,7 @@ export class Composer {
   }
 
   /**
-   * Generate an arpeggio section.
+   * Generate an arpeggio section with genre-specific variety.
    */
   generateArpSection(progression, bars, intensity, opts = {}) {
     const { sectionEnergy = null } = opts;
@@ -953,33 +1032,97 @@ export class Composer {
     const totalSamples = bars * barSamples;
     const buffer = new Float32Array(totalSamples);
 
-    const arpPattern = pick(['up', 'updown', 'random']); // Consistent pattern per section
+    const cfg = ARP_CONFIGS[this.genre] || ARP_CONFIGS.pop;
+
+    // Pick config for this section — consistent within section, varies between sections
+    const arpPattern = pick(cfg.patterns);
+    const noteValue = pick(cfg.noteValues);
+    const waveform = pick(cfg.waveforms);
+    const octaveUp = pick(cfg.octaveOffset);
+    const [gainMin, gainMax] = cfg.gainRange;
+    const [filterMin, filterMax] = cfg.filterRange;
 
     for (let bar = 0; bar < bars; bar++) {
       const barEnergy = sectionEnergy ? sectionEnergy[bar]?.energy ?? intensity : intensity;
       const chordIdx = bar % progression.length;
       const chord = progression[chordIdx];
 
-      // Create arp notes in higher octave
+      // Transpose chord notes to arp register
       const arpNotes = chord.notes.map(n => {
         const match = n.match(/^([A-G][#b]?)(\d)$/);
-        return `${match[1]}${parseInt(match[2]) + 2}`; // 2 octaves up from chord
+        return `${match[1]}${parseInt(match[2]) + octaveUp}`;
       });
+
+      // Vary note value on high-energy bars for rhythmic interest
+      let barNoteValue = noteValue;
+      if (barEnergy > 0.8 && Math.random() < 0.3) {
+        const faster = { '1/4': '1/8', '1/8': '1/16', '1/16': '1/32' };
+        barNoteValue = faster[noteValue] || noteValue;
+      }
+
+      const gain = gainMin + (gainMax - gainMin) * barEnergy;
+      const filterCutoff = filterMin + (filterMax - filterMin) * barEnergy;
 
       const arpAudio = generateArp(arpNotes, {
         bpm: this.bpm,
-        noteValue: '1/16',
+        noteValue: barNoteValue,
         duration: this.barDuration,
         pattern: arpPattern,
-        waveform: 'square',
-        gain: 0.2 * barEnergy,
-        filterCutoff: 2000 + 3000 * barEnergy,
+        waveform,
+        gain,
+        filterCutoff,
       });
 
       WavWriter.overlay(buffer, arpAudio, bar * barSamples, 1.0);
     }
 
     return buffer;
+  }
+
+  /**
+   * Return lineage info for the last compose() call.
+   * Call after compose() to get sample picks, structure, progressions, etc.
+   */
+  getLineage() {
+    const samples = {};
+    for (const [track, { sample }] of Object.entries(this._resolvedSamples)) {
+      samples[track] = {
+        name: sample.name,
+        type: sample.type,
+        key: sample.key || null,
+        source: sample.source,
+        filePath: sample.filePath,
+        tags: sample.tags || [],
+      };
+    }
+
+    const progressions = {};
+    if (this._lastProgressions) {
+      for (const [section, prog] of Object.entries(this._lastProgressions)) {
+        progressions[section] = {
+          name: prog.name,
+          emotion: prog.emotion,
+          chords: prog.chords.map(c => {
+            let label = `${c.root}${c.type}`;
+            if (c.borrowed) label += ' (borrowed)';
+            if (c.secondaryDominant) label += ` (V/${c.resolvesTo})`;
+            return label;
+          }),
+        };
+      }
+    }
+
+    return {
+      key: this.key,
+      bpm: this.bpm,
+      genre: this.genre,
+      structure: this._lastStructure || [],
+      drumPattern: this.getDrumPattern(),
+      samples,
+      progressions,
+      melodyEngine: 'motif-melody (synthesized)',
+      arpEngine: 'generateArp (synthesized)',
+    };
   }
 
   // ─── Helper methods ───────────────────────────────────────────

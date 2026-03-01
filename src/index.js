@@ -67,10 +67,10 @@ async function generateSamples() {
 
   // Kicks
   const kickVariants = [
-    { name: 'kick_punchy', opts: { startFreq: 180, endFreq: 40, punch: 0.4 }, tags: ['punchy', 'tight'] },
-    { name: 'kick_deep', opts: { startFreq: 120, endFreq: 30, decay: 0.5 }, tags: ['deep', 'sub'] },
-    { name: 'kick_808', opts: { startFreq: 200, endFreq: 35, decay: 0.8 }, tags: ['808', 'trap', 'long'] },
-    { name: 'kick_tight', opts: { startFreq: 160, endFreq: 50, decay: 0.15 }, tags: ['tight', 'short'] },
+    { name: 'kick_punchy', opts: { startFreq: 85, endFreq: 35, punch: 0.1, decay: 0.25 }, tags: ['punchy', 'tight'] },
+    { name: 'kick_deep', opts: { startFreq: 60, endFreq: 25, decay: 0.5, punch: 0.04 }, tags: ['deep', 'sub'] },
+    { name: 'kick_808', opts: { startFreq: 75, endFreq: 30, decay: 0.8, punch: 0.05 }, tags: ['808', 'trap', 'long'] },
+    { name: 'kick_tight', opts: { startFreq: 70, endFreq: 30, decay: 0.22, punch: 0.05 }, tags: ['tight', 'short'] },
   ];
   for (const v of kickVariants) {
     const audio = generateKick(v.opts);
@@ -474,6 +474,37 @@ async function demoShowcase() {
 
     await generateReaperProject({ ...dawOpts, projectPath: join(SHOWCASE_DIR, `${filename}.rpp`) });
     await generateAbletonProject({ ...dawOpts, projectPath: join(SHOWCASE_DIR, `${filename}.als`) });
+
+    // Write lineage file
+    const lineage = composer.getLineage();
+    const lineageLines = [
+      `${piece.genre.toUpperCase()} — ${piece.key} @ ${piece.bpm} BPM`,
+      `Duration: ${result.duration.toFixed(1)}s`,
+      `Structure: ${lineage.structure.join(' → ')}`,
+      `Drum pattern: ${lineage.drumPattern}`,
+      '',
+      '── Samples ──',
+    ];
+    for (const [track, info] of Object.entries(lineage.samples)) {
+      lineageLines.push(`  ${track}: ${info.name}`);
+      lineageLines.push(`    type=${info.type}, key=${info.key || '?'}, source=${info.source}`);
+      if (info.tags.length) lineageLines.push(`    tags: ${info.tags.join(', ')}`);
+      lineageLines.push(`    file: ${info.filePath}`);
+    }
+    lineageLines.push('');
+    lineageLines.push('── Progressions ──');
+    for (const [section, prog] of Object.entries(lineage.progressions)) {
+      lineageLines.push(`  ${section} [${prog.emotion}] "${prog.name}"`);
+      lineageLines.push(`    ${prog.chords.join(' → ')}`);
+    }
+    lineageLines.push('');
+    lineageLines.push('── Synthesis ──');
+    lineageLines.push(`  Melody: ${lineage.melodyEngine}`);
+    lineageLines.push(`  Arp: ${lineage.arpEngine}`);
+    lineageLines.push('');
+
+    const { writeFile: writeLineage } = await import('fs/promises');
+    await writeLineage(join(SHOWCASE_DIR, `${filename}.txt`), lineageLines.join('\n'));
 
     results.push({ ...piece, duration: result.duration, filename });
   }

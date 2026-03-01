@@ -312,11 +312,11 @@ npm run compose -- --evaluate  # Compose + run evaluator, print report
 7. ~~Phase 4 generator enhancements~~ (velocity→timbre, attack noise, dual oscillator, portamento, amplitude breathing — all implemented in generator.js)
 8. ~~Verify mixer reads `_transition` audio~~ (1.7 — confirmed working)
 
-### Short Term (High Impact)
-1. Motif persistence across sections (same seed, different development)
-2. Section-aware mix levels (dynamic send levels from energy curve)
-3. Song evaluator (structure + audio checks)
-4. Handle silence-gap transitions for buildup→drop
+### Short Term (High Impact) — COMPLETED
+9. ~~Motif persistence across sections~~ (seed motif generated once, developed per section)
+10. ~~Section-aware mix levels~~ (dynamic reverb/delay sends from energy curve)
+11. ~~Song evaluator~~ (structure, audio, arrangement checks — `src/evaluation/song-evaluator.js`)
+12. ~~Handle silence-gap transitions for buildup→drop~~ (10ms fade-out muting)
 
 ### Medium Term (Polish)
 5. Counter-melody generation
@@ -333,9 +333,10 @@ npm run compose -- --evaluate  # Compose + run evaluator, print report
 
 ## Appendix: Test Coverage
 
-295 tests passing across 4 test files covering the Passion Engine modules:
+312 tests passing across 5 test files covering the Passion Engine modules:
 
 - `test/arranger.test.js` — energy curves, track activation, drum variation, transitions, bass patterns
 - `test/motif-melody.test.js` — seed motifs, development functions, phrase templates, full melody generation, register mapping, breathing
 - `test/emotional-chords.test.js` — progression selection, harmonic rhythm, borrowed chords, secondary dominants, chromatic injection
 - `test/composer.test.js` — full composition integration tests
+- `test/song-evaluator.test.js` — structure checks, audio quality, arrangement analysis, scoring, report formatting

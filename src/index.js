@@ -28,6 +28,7 @@ import { NOTE_NAMES, getChord, pick } from './utils/music-theory.js';
 import { generateReaperProject } from './exporters/reaper-project.js';
 import { generateAbletonProject } from './exporters/ableton-project.js';
 import { resolveTrackEffects } from './genre-presets.js';
+import { evaluateSong, formatReport } from './evaluation/song-evaluator.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PROJECT_ROOT = join(__dirname, '..');
@@ -263,6 +264,11 @@ async function composeSong(opts = {}) {
   const alsResult = await generateAbletonProject({ ...dawOpts, projectPath: alsPath });
   console.log(`   Ableton project: ${alsResult.path} (${alsResult.tracks} tracks)`);
 
+  // Evaluate song quality
+  const evalResults = evaluateSong(arrangement, audio.left);
+  console.log(`\n--- Evaluation (${evalResults.summary.score}/100) ---`);
+  console.log(formatReport(evalResults));
+
   console.log(`\n=== Done! ===`);
   console.log(`Full mix:  ${result.path}`);
   console.log(`Stems dir: ${stemsDir}`);
@@ -271,7 +277,7 @@ async function composeSong(opts = {}) {
   console.log(`  Reaper:  ${rppPath}`);
   console.log(`  Ableton: ${alsPath}`);
 
-  return { mix: result, stems, arrangement, rpp: rppResult, als: alsResult };
+  return { mix: result, stems, arrangement, rpp: rppResult, als: alsResult, evaluation: evalResults };
 }
 
 // ─── Catalog Command ──────────────────────────────────────────
@@ -501,12 +507,18 @@ async function demoShowcase() {
     lineageLines.push('── Synthesis ──');
     lineageLines.push(`  Melody: ${lineage.melodyEngine}`);
     lineageLines.push(`  Arp: ${lineage.arpEngine}`);
+
+    // Evaluate song quality
+    const evalResults = evaluateSong(arrangement, audio.left);
+    lineageLines.push('');
+    lineageLines.push('── Evaluation ──');
+    lineageLines.push(formatReport(evalResults));
     lineageLines.push('');
 
     const { writeFile: writeLineage } = await import('fs/promises');
     await writeLineage(join(SHOWCASE_DIR, `${filename}.txt`), lineageLines.join('\n'));
 
-    results.push({ ...piece, duration: result.duration, filename });
+    results.push({ ...piece, duration: result.duration, filename, score: evalResults.summary.score });
   }
 
   // Step 3: Generate showcase README
@@ -515,13 +527,13 @@ async function demoShowcase() {
     '',
     'Auto-generated compositions demonstrating genre-aware effects and synthesis.',
     '',
-    '| Genre | Key | BPM | Duration | Files |',
-    '|-------|-----|-----|----------|-------|',
+    '| Genre | Key | BPM | Duration | Score | Files |',
+    '|-------|-----|-----|----------|-------|-------|',
   ];
 
   for (const r of results) {
     readmeLines.push(
-      `| ${r.genre} | ${r.key} | ${r.bpm} | ${r.duration}s | ${r.filename}.wav, .rpp, .als |`
+      `| ${r.genre} | ${r.key} | ${r.bpm} | ${r.duration}s | ${r.score}/100 | ${r.filename}.wav, .rpp, .als |`
     );
   }
 

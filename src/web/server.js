@@ -17,6 +17,7 @@
 
 import http from 'http';
 import { readFile, readdir, stat, writeFile, unlink, rm } from 'fs/promises';
+import { createReadStream } from 'fs';
 import { join, extname, basename, dirname } from 'path';
 import { fileURLToPath } from 'url';
 
@@ -38,6 +39,7 @@ const PROJECT_ROOT = join(__dirname, '..', '..');
 const SAMPLES_DIR = join(PROJECT_ROOT, 'samples');
 const OUTPUT_DIR = join(PROJECT_ROOT, 'output');
 const KITS_DIR = join(PROJECT_ROOT, 'kits');
+const PUBLIC_DIR = join(__dirname, 'public');
 
 const MIME_TYPES = {
   '.html': 'text/html',
@@ -414,13 +416,24 @@ async function handleCompose(req, res) {
 }
 
 async function handleAudio(_req, res, path) {
-  const filePath = join(OUTPUT_DIR, decodeURIComponent(path.replace('/api/audio/', '')));
+  const requested = decodeURIComponent(path.replace('/api/audio/', ''));
+  const filePath = resolveSafePath(OUTPUT_DIR, requested);
+  if (!filePath) {
+    res.writeHead(400, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ error: 'Invalid path' }));
+    return;
+  }
   await streamFile(res, filePath);
 }
 
 async function handleDownload(_req, res, path) {
   const fileName = decodeURIComponent(path.replace('/api/download/', ''));
-  const filePath = join(OUTPUT_DIR, fileName);
+  const filePath = resolveSafePath(OUTPUT_DIR, fileName);
+  if (!filePath) {
+    res.writeHead(400, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ error: 'Invalid path' }));
+    return;
+  }
 
   // Use custom name from metadata if available
   const base = fileName.replace(/\.(wav|rpp|als)$/, '');
@@ -487,9 +500,15 @@ async function handleArrangements(_req, res) {
 async function handleStatic(_req, res, path) {
   let filePath;
   if (path === '/' || path === '/index.html') {
-    filePath = join(__dirname, 'public', 'index.html');
+    filePath = join(PUBLIC_DIR, 'index.html');
   } else {
-    filePath = join(__dirname, 'public', path);
+    const requested = decodeURIComponent(path);
+    filePath = resolveSafePath(PUBLIC_DIR, requested);
+    if (!filePath) {
+      res.writeHead(400, { 'Content-Type': 'text/plain' });
+      res.end('Invalid path');
+      return;
+    }
   }
 
   await streamFile(res, filePath);
@@ -702,17 +721,39 @@ function readBody(req) {
 
 async function streamFile(res, filePath) {
   try {
-    const data = await readFile(filePath);
+    const fileStat = await stat(filePath);
     const ext = extname(filePath);
     const mime = MIME_TYPES[ext] || 'application/octet-stream';
 
     res.writeHead(200, {
       'Content-Type': mime,
-      'Content-Length': data.length,
+      'Content-Length': fileStat.size,
     });
-    res.end(data);
+
+    await new Promise((resolve, reject) => {
+      const stream = createReadStream(filePath);
+      stream.on('error', reject);
+      stream.on('end', resolve);
+      stream.pipe(res);
+    });
   } catch (_err) {
     res.writeHead(404, { 'Content-Type': 'text/plain' });
     res.end('Not found');
   }
+}
+
+function resolveSafePath(baseDir, requestedPath) {
+  if (!requestedPath) return null;
+
+  // Normalize leading slashes so join() keeps us under baseDir.
+  const relative = requestedPath.replace(/^\/+/, '');
+  const resolvedBase = join(baseDir);
+  const resolvedPath = join(baseDir, relative);
+  const normalizedBase = resolvedBase.endsWith('/') ? resolvedBase : `${resolvedBase}/`;
+  const normalizedPath = resolvedPath.endsWith('/') ? resolvedPath : `${resolvedPath}`;
+
+  if (normalizedPath === resolvedBase || normalizedPath.startsWith(normalizedBase)) {
+    return resolvedPath;
+  }
+  return null;
 }

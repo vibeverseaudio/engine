@@ -170,4 +170,24 @@ describe('Server API', () => {
       assert.ok(res.headers['access-control-allow-methods'], 'should have CORS methods');
     });
   });
+
+  describe('Path safety', () => {
+    it('rejects traversal in /api/audio', async () => {
+      const res = await request('GET', '/api/audio/%2e%2e/%2e%2e/package.json');
+      assert.notEqual(res.status, 200);
+      assert.ok(!res.body.includes('"name":"ai-music-engine"'), 'must not expose package.json');
+    });
+
+    it('rejects traversal in /api/download', async () => {
+      const res = await request('GET', '/api/download/%2e%2e/%2e%2e/package.json');
+      assert.notEqual(res.status, 200);
+      assert.ok(!res.body.includes('"name":"ai-music-engine"'), 'must not expose package.json');
+    });
+
+    it('rejects traversal in static file routes', async () => {
+      const res = await request('GET', '/%2e%2e/%2e%2e/package.json');
+      assert.notEqual(res.status, 200);
+      assert.ok(!res.body.includes('"name":"ai-music-engine"'), 'must not expose package.json');
+    });
+  });
 });

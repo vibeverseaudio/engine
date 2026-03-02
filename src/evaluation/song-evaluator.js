@@ -300,8 +300,16 @@ export function evaluateArrangement(arrangement) {
 
 function hasAudio(buffer) {
   if (!(buffer instanceof Float32Array)) return false;
-  for (let i = 0; i < Math.min(buffer.length, 44100); i++) {
+  // Scan across the full buffer with bounded work: step by 64 samples.
+  // This catches tracks that start later in a section.
+  for (let i = 0; i < buffer.length; i += 64) {
     if (Math.abs(buffer[i]) > 0.001) return true;
+  }
+  // Fallback: ensure short buffers still get full resolution.
+  if (buffer.length < 64) {
+    for (let i = 0; i < buffer.length; i++) {
+      if (Math.abs(buffer[i]) > 0.001) return true;
+    }
   }
   return false;
 }

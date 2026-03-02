@@ -88,10 +88,16 @@ function autocorrelation(signal, maxLag) {
  * Detect BPM of an audio sample.
  * @param {Float32Array} samples
  * @param {number} sampleRate
- * @param {{ minBpm?: number, maxBpm?: number }} options
+ * @param {{ minBpm?: number, maxBpm?: number, normalizeToDjRange?: boolean, djRangeMin?: number, djRangeMax?: number }} options
  * @returns {{ bpm: number, confidence: number }}
  */
-export function detectBpm(samples, sampleRate, { minBpm = 60, maxBpm = 200 } = {}) {
+export function detectBpm(samples, sampleRate, {
+  minBpm = 60,
+  maxBpm = 200,
+  normalizeToDjRange = true,
+  djRangeMin = 80,
+  djRangeMax = 160,
+} = {}) {
   // Compute onset strength signal
   const hopSize = 512;
   const flux = spectralFlux(samples, sampleRate);
@@ -149,9 +155,12 @@ export function detectBpm(samples, sampleRate, { minBpm = 60, maxBpm = 200 } = {
     }
   }
 
-  // Normalize to common range (prefer 80-160 BPM as the "correct" octave)
-  while (bpm > 160 && bpm / 2 >= minBpm) bpm /= 2;
-  while (bpm < 80 && bpm * 2 <= maxBpm) bpm *= 2;
+  // Optional human-DJ normalization: fold tempo by octaves into a target range.
+  // This preserves "perceived tempo" conventions while allowing callers to disable it.
+  if (normalizeToDjRange && djRangeMin > 0 && djRangeMax > djRangeMin) {
+    while (bpm > djRangeMax && bpm / 2 >= minBpm) bpm /= 2;
+    while (bpm < djRangeMin && bpm * 2 <= maxBpm) bpm *= 2;
+  }
 
   // Round to nearest integer
   bpm = Math.round(bpm);

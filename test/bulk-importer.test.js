@@ -5,7 +5,7 @@ import { join } from 'path';
 import { WavWriter } from '../src/utils/wav-writer.js';
 import { bulkImport } from '../src/import/bulk-importer.js';
 
-const TEST_DIR = join(import.meta.dirname, '.fixtures');
+const TEST_DIR = join(import.meta.dirname, '.fixtures-bulk-importer');
 const SAMPLES_DIR = join(TEST_DIR, 'samples');
 const CATALOG_DIR = join(TEST_DIR, 'catalog');
 const SAMPLE_RATE = 44100;

@@ -381,8 +381,6 @@ export function insertBreathing(events) {
 export function snapToChordTones(events, progression, harmonicBeats, scaleNotes) {
   if (!progression || !harmonicBeats || progression.length === 0) return events;
 
-  const totalBeats = harmonicBeats.reduce((a, b) => a + b, 0);
-
   for (const event of events) {
     if (!event.note || event.isRest) continue;
 
@@ -639,10 +637,8 @@ export function generateCounterMelody(opts) {
     scaleName = 'major',
     progression,
     bars,
-    genre = 'pop',
     sectionName = 'verse',
     seedMotif,
-    primaryEvents = [],
     harmonicRhythmType = 'whole',
   } = opts;
 

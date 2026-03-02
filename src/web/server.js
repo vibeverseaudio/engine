@@ -143,7 +143,7 @@ export function startServer(port = 3000) {
 
   server.listen(port, () => {
     console.log(`\n╔═══════════════════════════════════════════════════════╗`);
-    console.log(`║         AI Music Samples - Web UI                     ║`);
+    console.log(`║         Vibeverse - Web UI                     ║`);
     console.log(`║                                                       ║`);
     console.log(`║  Open in browser: http://localhost:${port}              ║`);
     console.log(`╚═══════════════════════════════════════════════════════╝\n`);

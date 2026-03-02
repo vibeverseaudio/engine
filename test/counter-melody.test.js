@@ -6,7 +6,7 @@
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { generateCounterMelody, generateSeedMotif, SECTION_REGISTER } from '../src/composition/motif-melody.js';
+import { generateCounterMelody, generateSeedMotif } from '../src/composition/motif-melody.js';
 import { getScale, getChord } from '../src/utils/music-theory.js';
 
 const key = 'C';

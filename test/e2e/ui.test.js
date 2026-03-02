@@ -1,9 +1,9 @@
 import { test, expect } from '@playwright/test';
 
-test.describe('AI Music Engine Web UI', () => {
+test.describe('Vibeverse Web UI', () => {
   test('page loads with header and title', async ({ page }) => {
     await page.goto('/');
-    await expect(page).toHaveTitle('AI Music Samples');
+    await expect(page).toHaveTitle('Vibeverse');
     await expect(page.locator('.logo')).toContainText('AI MUSIC');
     await expect(page.locator('.status-dot').first()).toBeVisible();
   });

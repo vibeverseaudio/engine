@@ -15,12 +15,6 @@ function makeSine(freq, length, sampleRate = 44100) {
   return buf;
 }
 
-function rms(buf) {
-  let sum = 0;
-  for (let i = 0; i < buf.length; i++) sum += buf[i] * buf[i];
-  return Math.sqrt(sum / buf.length);
-}
-
 describe('haasWiden', () => {
   it('amount=0 leaves channels unchanged', () => {
     const left = makeSine(440, 4410);

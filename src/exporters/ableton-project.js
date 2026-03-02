@@ -399,7 +399,7 @@ export async function generateAbletonProject(opts) {
           tag('MetronomeOn', { Value: 'false' }),
           tag('DrawMode', { Value: 'false' })
         ),
-        tag('Annotation', { Value: `AI Music Engine | Key: ${key} | BPM: ${bpm} | Genre: ${genre}` }),
+        tag('Annotation', { Value: `Vibeverse | Key: ${key} | BPM: ${bpm} | Genre: ${genre}` }),
         tag('GlobalQuantisation', { Value: 4 }),
         tag('AutoQuantisation', { Value: 0 }),
         tag('InKey', { Value: 'false' }),

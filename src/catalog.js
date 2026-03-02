@@ -12,17 +12,72 @@
  * - duration: Length in seconds
  * - source: 'generated' or 'imported'
  * - filePath: Path to the WAV file on disk
+ * - classification: 'one-shot' or 'loop'
+ * - keyMode: 'major' or 'minor'
  */
 
 import { readFile, writeFile, mkdir } from 'fs/promises';
 import { join } from 'path';
 import { keysCompatible } from './utils/music-theory.js';
 
+function inferClassification(tags = []) {
+  if (tags.includes('one-shot')) return 'one-shot';
+  if (tags.includes('loop')) return 'loop';
+  return null;
+}
+
+function inferKeyMode(tags = []) {
+  if (tags.includes('minor')) return 'minor';
+  if (tags.includes('major')) return 'major';
+  return null;
+}
+
+function normalizeLoadedSample(sample) {
+  const normalized = { ...sample };
+  let changed = false;
+
+  if (Object.prototype.hasOwnProperty.call(normalized, 'audioData')) {
+    delete normalized.audioData;
+    changed = true;
+  }
+
+  if (!Array.isArray(normalized.tags)) {
+    normalized.tags = [];
+    changed = true;
+  }
+
+  if (!Object.prototype.hasOwnProperty.call(normalized, 'features')) {
+    normalized.features = null;
+    changed = true;
+  }
+
+  const inferredClassification = inferClassification(normalized.tags);
+  if (!normalized.classification && inferredClassification) {
+    normalized.classification = inferredClassification;
+    changed = true;
+  }
+
+  const inferredMode = inferKeyMode(normalized.tags);
+  if (!normalized.keyMode && inferredMode) {
+    normalized.keyMode = inferredMode;
+    changed = true;
+  }
+
+  return { normalized, changed };
+}
+
+function serializeSample(sample) {
+  const serializable = { ...sample };
+  delete serializable.audioData;
+  return serializable;
+}
+
 export class SampleCatalog {
   constructor(catalogDir) {
     this.catalogDir = catalogDir;
     this.samples = [];
     this.indexPath = join(catalogDir, 'catalog.json');
+    this.needsCompaction = false;
   }
 
   /**
@@ -31,9 +86,18 @@ export class SampleCatalog {
   async load() {
     try {
       const data = await readFile(this.indexPath, 'utf-8');
-      this.samples = JSON.parse(data);
+      const parsed = JSON.parse(data);
+      const source = Array.isArray(parsed) ? parsed : [];
+      let changed = false;
+      this.samples = source.map((sample) => {
+        const { normalized, changed: sampleChanged } = normalizeLoadedSample(sample);
+        if (sampleChanged) changed = true;
+        return normalized;
+      });
+      this.needsCompaction = changed;
     } catch {
       this.samples = [];
+      this.needsCompaction = false;
     }
     return this;
   }
@@ -43,25 +107,33 @@ export class SampleCatalog {
    */
   async save() {
     await mkdir(this.catalogDir, { recursive: true });
-    await writeFile(this.indexPath, JSON.stringify(this.samples, null, 2));
+    const serializable = this.samples.map(serializeSample);
+    await writeFile(this.indexPath, JSON.stringify(serializable, null, 2));
+    this.needsCompaction = false;
   }
 
   /**
    * Add a sample to the catalog.
    */
   add(sample) {
+    const tags = Array.isArray(sample.tags) ? sample.tags : [];
+    const classification = sample.classification || inferClassification(tags);
+    const keyMode = sample.keyMode || inferKeyMode(tags);
     const entry = {
       id: `${sample.type}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       name: sample.name || `${sample.type}_${sample.key || 'none'}_${sample.bpm || 0}`,
       key: sample.key || null,
       bpm: sample.bpm || null,
       type: sample.type,           // kick, snare, hihat, clap, bass, synth, pad, arp, fx
-      tags: sample.tags || [],
+      tags,
       duration: sample.duration,
       source: sample.source || 'generated',
       filePath: sample.filePath,
       features: sample.features || null, // Audio features (~25 dimensions)
-      audioData: sample.audioData || null, // In-memory Float32Array (not persisted to JSON)
+      classification: classification || null,
+      keyMode: keyMode || null,
+      keyConfidence: sample.keyConfidence ?? null,
+      bpmConfidence: sample.bpmConfidence ?? null,
       createdAt: new Date().toISOString(),
     };
 

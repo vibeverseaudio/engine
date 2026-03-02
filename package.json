@@ -1,9 +1,23 @@
 {
-  "name": "ai-music-engine",
+  "name": "vibeverse",
   "version": "0.1.0",
-  "description": "AI-powered music sample cataloging, generation, and composition engine",
+  "description": "Zero-dependency Node.js music generation engine for adaptive game audio",
   "type": "module",
-  "main": "src/index.js",
+  "main": "src/library.js",
+  "exports": {
+    ".": "./src/library.js",
+    "./cli": "./src/index.js",
+    "./package.json": "./package.json"
+  },
+  "bin": {
+    "vibeverse": "./src/index.js"
+  },
+  "files": [
+    "src",
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md"
+  ],
   "scripts": {
     "generate": "node src/index.js generate",
     "compose": "node src/index.js compose",

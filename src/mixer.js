@@ -154,7 +154,6 @@ export class Mixer {
     const genre = this.genre || arrangement.genre || 'pop';
     const preset = GENRE_PRESETS[genre] || DEFAULT_PRESET;
     const effectiveTrackEffects = resolveTrackEffects(genre, this.trackEffects);
-    const sampleRate = this.sampleRate;
 
     // Build a sample-level section map: for each sample index, what section are we in?
     const sectionRanges = []; // [{ name, intensity, startSample, endSample }]
@@ -409,7 +408,7 @@ export class Mixer {
    * Get section-specific master bus parameters.
    * High-energy sections get heavier compression and brighter EQ.
    */
-  getSectionMasterParams(sectionName, intensity) {
+  getSectionMasterParams(sectionName, _intensity) {
     // Compression: drops/choruses compressed hard, breakdowns/intros light
     const compParams = {
       intro:     { threshold: -4, ratio: 1.5, makeupGain: 1.2 },

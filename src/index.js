@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 /**
- * AI Music Samples - CLI Entry Point
+ * Vibeverse - CLI Entry Point
  *
  * Commands:
  *   generate  - Generate a library of synthetic samples and catalog them
@@ -12,7 +12,7 @@
 
 import { readFile, writeFile, mkdir } from 'fs/promises';
 import { join, basename } from 'path';
-import { fileURLToPath } from 'url';
+import { fileURLToPath, pathToFileURL } from 'url';
 import { dirname } from 'path';
 
 import { SampleCatalog } from './catalog.js';
@@ -38,7 +38,7 @@ const OUTPUT_DIR = join(PROJECT_ROOT, 'output');
 // ─── Generate Command ─────────────────────────────────────────
 
 async function generateSamples() {
-  console.log('\n=== AI Music Samples: Generate ===\n');
+  console.log('\n=== Vibeverse: Generate ===\n');
 
   const catalog = new SampleCatalog(SAMPLES_DIR);
   await catalog.load();
@@ -198,7 +198,7 @@ async function generateSamples() {
 // ─── Compose Command ──────────────────────────────────────────
 
 async function composeSong(opts = {}) {
-  console.log('\n=== AI Music Samples: Compose ===\n');
+  console.log('\n=== Vibeverse: Compose ===\n');
 
   // Load or generate catalog
   const catalog = new SampleCatalog(SAMPLES_DIR);
@@ -314,7 +314,7 @@ async function composeSong(opts = {}) {
 // ─── Catalog Command ──────────────────────────────────────────
 
 async function showCatalog() {
-  console.log('\n=== AI Music Samples: Catalog ===\n');
+  console.log('\n=== Vibeverse: Catalog ===\n');
 
   const catalog = new SampleCatalog(SAMPLES_DIR);
   await catalog.load();
@@ -346,7 +346,7 @@ async function showCatalog() {
 
 async function demo() {
   console.log('╔═══════════════════════════════════════════════════════╗');
-  console.log('║         AI Music Samples - Full Demo Pipeline        ║');
+  console.log('║         Vibeverse - Full Demo Pipeline        ║');
   console.log('╚═══════════════════════════════════════════════════════╝');
 
   // Step 1: Generate sample library
@@ -454,7 +454,7 @@ function buildEvalBuffer(stereoAudio) {
 
 async function demoShowcase() {
   console.log('╔═══════════════════════════════════════════════════════╗');
-  console.log('║         AI Music Engine - Showcase Generator          ║');
+  console.log('║         Vibeverse - Showcase Generator          ║');
   console.log('╚═══════════════════════════════════════════════════════╝');
 
   // Step 1: Ensure sample library exists
@@ -566,7 +566,7 @@ async function demoShowcase() {
 
   // Step 3: Generate showcase README
   const readmeLines = [
-    '# AI Music Engine - Showcase',
+    '# Vibeverse - Showcase',
     '',
     'Auto-generated compositions demonstrating genre-aware effects and synthesis.',
     '',
@@ -681,77 +681,90 @@ async function packCreate(sourceDir) {
 
 // ─── CLI Router ───────────────────────────────────────────────
 
-const command = process.argv[2] || 'demo';
+export async function runCli(argv = process.argv) {
+  const command = argv[2] || 'help';
 
-switch (command) {
-  case 'generate':
-    generateSamples().catch(console.error);
-    break;
-  case 'compose': {
-    const composeArgs = process.argv.slice(3).filter(a => !a.startsWith('--'));
-    const showEval = process.argv.includes('--evaluate');
-    composeSong({
-      key: composeArgs[0],
-      bpm: composeArgs[1] ? parseInt(composeArgs[1]) : undefined,
-      genre: composeArgs[2],
-      showEvaluation: showEval,
-    }).catch(console.error);
-    break;
-  }
-  case 'catalog':
-    showCatalog().catch(console.error);
-    break;
-  case 'demo':
-    demo().catch(console.error);
-    break;
-  case 'import':
-    importSamples(process.argv[3]).catch(console.error);
-    break;
-  case 'import-logic':
-    importSamples(LOGIC_QUICKSAMPLER).catch(console.error);
-    break;
-  case 'stem-import': {
-    const { importStems } = await import('./stem-engine/stem-importer.js');
-    const stemSrc = process.argv[3];
-    if (!stemSrc) {
-      console.error('Usage: node src/index.js stem-import <directory>');
-      process.exit(1);
+  switch (command) {
+    case 'generate':
+      await generateSamples();
+      return;
+    case 'compose': {
+      const composeArgs = argv.slice(3).filter(a => !a.startsWith('--'));
+      const showEval = argv.includes('--evaluate');
+      await composeSong({
+        key: composeArgs[0],
+        bpm: composeArgs[1] ? parseInt(composeArgs[1]) : undefined,
+        genre: composeArgs[2],
+        showEvaluation: showEval,
+      });
+      return;
     }
-    await importStems(stemSrc, { catalogDir: SAMPLES_DIR });
-    break;
+    case 'catalog':
+      await showCatalog();
+      return;
+    case 'demo':
+      await demo();
+      return;
+    case 'import':
+      await importSamples(argv[3]);
+      return;
+    case 'import-logic':
+      await importSamples(LOGIC_QUICKSAMPLER);
+      return;
+    case 'stem-import': {
+      const { importStems } = await import('./stem-engine/stem-importer.js');
+      const stemSrc = argv[3];
+      if (!stemSrc) {
+        throw new Error('Usage: node src/index.js stem-import <directory>');
+      }
+      await importStems(stemSrc, { catalogDir: SAMPLES_DIR });
+      return;
+    }
+    case 'reanalyze':
+      await reanalyze();
+      return;
+    case 'demo:showcase':
+      await demoShowcase();
+      return;
+    case 'pack-create':
+      await packCreate(argv[3]);
+      return;
+    case 'ui': {
+      const { startServer } = await import('./web/server.js');
+      const port = argv[3] ? parseInt(argv[3]) : 3000;
+      startServer(port);
+      return;
+    }
+    case 'help':
+    default:
+      console.log('Vibeverse - Commands:');
+      console.log('  npm run generate          Generate sample library');
+      console.log('  npm run compose           Compose a song');
+      console.log('  npm run catalog           Show catalog contents');
+      console.log('  npm run demo              Full demo pipeline');
+      console.log('  npm run demo:showcase     Generate 6 genre showcase compositions');
+      console.log('  npm run import            Import samples from Google Drive');
+      console.log('  npm run import:logic      Import Logic Pro Quicksampler samples');
+      console.log('  npm run ui               Start web UI');
+      console.log('  npm run stem-import      Import and slice stems');
+      console.log('  npm run pack-create      Create pack-catalog.json from WAV directory');
+      console.log('  node src/index.js reanalyze  Re-extract audio features for all catalog entries');
+      console.log('');
+      console.log('  node src/index.js compose [key] [bpm] [genre]');
+      console.log('  node src/index.js import [directory]');
+      console.log('  node src/index.js stem-import <directory>');
+      console.log('  node src/index.js pack-create <directory>');
+      console.log('  Example: node src/index.js compose C 120 lofi');
   }
-  case 'reanalyze':
-    reanalyze().catch(console.error);
-    break;
-  case 'demo:showcase':
-    demoShowcase().catch(console.error);
-    break;
-  case 'pack-create':
-    packCreate(process.argv[3]).catch(console.error);
-    break;
-  case 'ui': {
-    const { startServer } = await import('./web/server.js');
-    const port = process.argv[3] ? parseInt(process.argv[3]) : 3000;
-    startServer(port);
-    break;
-  }
-  default:
-    console.log('AI Music Samples - Commands:');
-    console.log('  npm run generate          Generate sample library');
-    console.log('  npm run compose           Compose a song');
-    console.log('  npm run catalog           Show catalog contents');
-    console.log('  npm run demo              Full demo pipeline');
-    console.log('  npm run demo:showcase     Generate 6 genre showcase compositions');
-    console.log('  npm run import            Import samples from Google Drive');
-    console.log('  npm run import:logic      Import Logic Pro Quicksampler samples');
-    console.log('  npm run ui               Start web UI');
-    console.log('  npm run stem-import      Import and slice stems');
-    console.log('  npm run pack-create      Create pack-catalog.json from WAV directory');
-    console.log('  node src/index.js reanalyze  Re-extract audio features for all catalog entries');
-    console.log('');
-    console.log('  node src/index.js compose [key] [bpm] [genre]');
-    console.log('  node src/index.js import [directory]');
-    console.log('  node src/index.js stem-import <directory>');
-    console.log('  node src/index.js pack-create <directory>');
-    console.log('  Example: node src/index.js compose C 120 lofi');
+}
+
+const executedPath = process.argv[1]
+  ? pathToFileURL(process.argv[1]).href
+  : '';
+
+if (executedPath === import.meta.url) {
+  runCli(process.argv).catch((err) => {
+    console.error(err);
+    process.exitCode = 1;
+  });
 }

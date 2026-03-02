@@ -7,7 +7,7 @@ Phase 1 (Passion Engine: counter-melody, stereo width, bass-chord alignment, eva
 ## Prompt 1: Key Modulation / Pivot Chords
 
 ```
-In the AI Music Engine, every song stays in one key from start to finish. Real songs
+In the Vibeverse, every song stays in one key from start to finish. Real songs
 modulate — bridges often shift up a half step, choruses sometimes borrow from the
 relative major/minor. Implement key modulation with pivot chord transitions.
 
@@ -40,7 +40,7 @@ relative major/minor. Implement key modulation with pivot chord transitions.
 ## Prompt 2: Adaptive Drum Patterns
 
 ```
-The AI Music Engine uses static drum pattern templates per genre. Real drummers adapt:
+The Vibeverse uses static drum pattern templates per genre. Real drummers adapt:
 jazz uses brushes, rock switches to half-time in verses, density increases with energy.
 Implement section-aware drum pattern adaptation.
 
@@ -75,7 +75,7 @@ Implement section-aware drum pattern adaptation.
 ## Prompt 3: Mix Bus Automation
 
 ```
-The AI Music Engine applies static effects to each track. Real mixes automate: filter
+The Vibeverse applies static effects to each track. Real mixes automate: filter
 sweeps in buildups, gain rides on vocals, reverb tails on transitions. Implement
 per-section effect automation in the mixer.
 
@@ -111,7 +111,7 @@ per-section effect automation in the mixer.
 ## Prompt 4: FM Synthesis Mode
 
 ```
-The AI Music Engine generates audio using additive/subtractive synthesis (oscillators +
+The Vibeverse generates audio using additive/subtractive synthesis (oscillators +
 filters). FM synthesis can create bell tones, metallic textures, and electric piano sounds
 that are impossible with the current approach. Add an FM synthesis mode.
 
@@ -147,7 +147,7 @@ that are impossible with the current approach. Add an FM synthesis mode.
 ## Prompt 5: Song Form Variation
 
 ```
-The AI Music Engine uses fixed song structures (simple, standard, edm, lofi, minimal).
+The Vibeverse uses fixed song structures (simple, standard, edm, lofi, minimal).
 Real songs have more variation: AABA form for jazz, variable bar counts, pre-choruses,
 instrumental breaks. Implement flexible song form generation.
 
@@ -191,7 +191,7 @@ instrumental breaks. Implement flexible song form generation.
 ## Prompt 6: Real-Time Preview in Web UI
 
 ```
-The AI Music Engine's web UI composes an entire song before you can hear anything.
+The Vibeverse's web UI composes an entire song before you can hear anything.
 For a creative tool, real-time feedback is essential. Add streaming/progressive preview
 so users hear sections as they're composed.
 

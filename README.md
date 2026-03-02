@@ -1,8 +1,4 @@
-Here's the full README content - copy it straight into the repo:
-
----
-
-# AI Music Engine
+# Vibeverse
 
 Zero-dependency Node.js engine for AI-powered music composition, sample generation, and DAW project export.
 
@@ -10,6 +6,7 @@ Zero-dependency Node.js engine for AI-powered music composition, sample generati
 
 ```
 src/
+├── library.js                  # Side-effect free package entrypoint
 ├── index.js                    # CLI entry point and command router
 ├── composer.js                 # Song arrangement engine (structure, drums, harmony, melody)
 ├── mixer.js                    # Stereo rendering, per-track gain/pan, master bus processing
@@ -36,6 +33,32 @@ src/
 node --version  # Requires Node.js 18+
 # No npm install needed - zero external dependencies
 ```
+
+## Library Usage
+
+```js
+import { Composer, Mixer, SampleCatalog } from 'vibeverse';
+
+const catalog = new SampleCatalog('./samples');
+await catalog.load();
+
+const composer = new Composer({
+  key: 'C',
+  bpm: 110,
+  genre: 'lofi',
+  structure: 'simple',
+  catalog,
+});
+
+await composer.resolveSamples();
+const arrangement = composer.compose();
+
+const mixer = new Mixer({ sampleRate: arrangement.sampleRate, genre: arrangement.genre });
+const audio = mixer.render(arrangement);
+await mixer.exportWav(audio, './output/track.wav');
+```
+
+The package root is side-effect free. CLI behavior only runs when `src/index.js` is executed directly.
 
 ## CLI Commands
 

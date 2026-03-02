@@ -119,7 +119,7 @@ export async function generateReaperProject(opts) {
 
   // Notes section with composition metadata
   lines.push(`  <NOTES 0 2`);
-  lines.push(`    |AI Music Samples - Auto-Generated Project`);
+  lines.push(`    |Vibeverse - Auto-Generated Project`);
   lines.push(`    |Key: ${key} | BPM: ${bpm} | Genre: ${genre}`);
   lines.push(`    |Generated: ${new Date().toISOString()}`);
   lines.push(`    |`);

@@ -12,6 +12,7 @@
  */
 
 import { getScale, getChord, pick } from '../utils/music-theory.js';
+import { getChordAtBeat, getHarmonicRhythm } from './emotional-chords.js';
 
 // ─── Genre Configs ───────────────────────────────────────────
 
@@ -337,6 +338,64 @@ export function insertBreathing(events) {
   return result;
 }
 
+// ─── Chord-Tone Snapping ────────────────────────────────────
+
+/**
+ * Post-process melody events to snap notes near chord boundaries to chord tones.
+ * Prevents harmonic clashing at chord changes.
+ *
+ * @param {{ note: string, stepIndex: number, velocity: number, duration: number }[]} events
+ * @param {Array} progression - Chord progression
+ * @param {number[]} harmonicBeats - Beat durations per chord
+ * @param {string[]} scaleNotes - Full scale note array across octaves
+ * @returns {{ note: string, stepIndex: number, velocity: number, duration: number }[]}
+ */
+export function snapToChordTones(events, progression, harmonicBeats, scaleNotes) {
+  if (!progression || !harmonicBeats || progression.length === 0) return events;
+
+  const totalBeats = harmonicBeats.reduce((a, b) => a + b, 0);
+
+  for (const event of events) {
+    if (!event.note || event.isRest) continue;
+
+    // Convert stepIndex to beat position (16 steps per 4 beats)
+    const beatPos = event.stepIndex / 4;
+    const info = getChordAtBeat(progression, beatPos, harmonicBeats);
+
+    // Snap at chord boundaries (±1 beat = ±4 steps)
+    if (info.isChordBoundary || info.beatInChord <= 1) {
+      const chordNoteNames = (info.chord.notes || []).map(n => n.replace(/\d$/, ''));
+      const eventNoteName = event.note.replace(/\d$/, '');
+
+      // If the note is already a chord tone, skip
+      if (chordNoteNames.includes(eventNoteName)) continue;
+
+      // Find nearest chord tone in scaleNotes
+      const currentIdx = scaleNotes.indexOf(event.note);
+      if (currentIdx < 0) continue;
+
+      let bestIdx = currentIdx;
+      let bestDist = Infinity;
+      for (let i = Math.max(0, currentIdx - 4); i <= Math.min(scaleNotes.length - 1, currentIdx + 4); i++) {
+        const name = scaleNotes[i].replace(/\d$/, '');
+        if (chordNoteNames.includes(name)) {
+          const dist = Math.abs(i - currentIdx);
+          if (dist < bestDist) {
+            bestDist = dist;
+            bestIdx = i;
+          }
+        }
+      }
+
+      if (bestIdx !== currentIdx) {
+        event.note = scaleNotes[bestIdx];
+      }
+    }
+  }
+
+  return events;
+}
+
 // ─── Main Melody Generator ──────────────────────────────────
 
 /**
@@ -404,6 +463,7 @@ export function generateMotifMelody(opts) {
     variation = {},
     seedMotif = null,
     occurrence = 1,
+    harmonicRhythmType = 'whole',
   } = opts;
 
   // Build full scale across octaves
@@ -508,6 +568,10 @@ export function generateMotifMelody(opts) {
   // Insert breathing rests
   const withBreathing = insertBreathing(events);
 
+  // Snap melody notes at chord boundaries to chord tones
+  const harmonicBeats = getHarmonicRhythm(harmonicRhythmType, progression.length);
+  snapToChordTones(withBreathing, progression, harmonicBeats, scaleNotes);
+
   // Apply octave-up for final chorus variation
   if (variation.octaveUpMelody) {
     for (const event of withBreathing) {
@@ -525,6 +589,102 @@ export function generateMotifMelody(opts) {
 
   // Filter to only events within the section range
   return withBreathing.filter(e => e.stepIndex < totalSteps);
+}
+
+// ─── Counter-Melody Generator ───────────────────────────────
+
+/**
+ * Generate a counter-melody that complements the primary melody.
+ * Uses inverted seed motif, complementary register, longer note values,
+ * more rests, chord-tone snapping, and reduced velocity.
+ *
+ * @param {Object} opts - Same opts as generateMotifMelody plus:
+ * @param {{ note: string, stepIndex: number, velocity: number, duration: number }[]} opts.primaryEvents - Primary melody events
+ * @param {Object} opts.seedMotif - Song's seed motif
+ * @returns {{ note: string|null, velocity: number, stepIndex: number, duration: number }[]}
+ */
+export function generateCounterMelody(opts) {
+  const {
+    key,
+    scaleName = 'major',
+    progression,
+    bars,
+    genre = 'pop',
+    sectionName = 'verse',
+    seedMotif,
+    primaryEvents = [],
+    harmonicRhythmType = 'whole',
+  } = opts;
+
+  if (!seedMotif) return [];
+
+  // Build full scale across octaves
+  const baseScale = getScale(key, scaleName);
+  const scaleNotes = [];
+  for (let oct = 3; oct <= 6; oct++) {
+    for (const note of baseScale) {
+      scaleNotes.push(`${note}${oct}`);
+    }
+  }
+
+  // Complementary register: offset from primary melody register
+  const primaryRegister = SECTION_REGISTER[sectionName] || 0;
+  const counterRegister = primaryRegister > 0 ? primaryRegister - 4 : primaryRegister + 4;
+  const baseCenter = Math.floor(scaleNotes.length / 2);
+  const center = Math.max(4, Math.min(scaleNotes.length - 5, baseCenter + counterRegister));
+
+  // Invert the seed motif for contrary motion
+  const invertedSeed = invertMotif(seedMotif);
+
+  // Lengthen rhythm: multiply each duration by 1.5-2x
+  const slowSeed = {
+    ...invertedSeed,
+    rhythm: invertedSeed.rhythm.map(r => Math.round(r * 1.75)),
+  };
+
+  // Build events from the slow inverted motif
+  const totalSteps = bars * 16;
+  const events = [];
+  let stepCursor = 0;
+  let currentDegree = center;
+
+  while (stepCursor < totalSteps) {
+    for (let i = 0; i < slowSeed.intervals.length; i++) {
+      if (stepCursor >= totalSteps) break;
+
+      // ~30% rests for breathing
+      if (Math.random() < 0.3) {
+        events.push({ note: null, stepIndex: stepCursor, velocity: 0, duration: slowSeed.rhythm[i] || 4, isRest: true });
+        stepCursor += slowSeed.rhythm[i] || 4;
+        continue;
+      }
+
+      currentDegree += slowSeed.intervals[i];
+      currentDegree = Math.max(0, Math.min(scaleNotes.length - 1, currentDegree));
+
+      const duration = slowSeed.rhythm[i] || 4;
+
+      events.push({
+        note: scaleNotes[currentDegree],
+        stepIndex: stepCursor,
+        velocity: 0.6 + Math.random() * 0.1, // Reduced velocity
+        duration,
+      });
+
+      stepCursor += duration;
+    }
+
+    // Rest gap between repetitions
+    stepCursor += 8;
+    currentDegree = center + pick([-1, 0, 1]);
+  }
+
+  // Snap to chord tones
+  const harmonicBeats = getHarmonicRhythm(harmonicRhythmType, progression.length);
+  snapToChordTones(events, progression, harmonicBeats, scaleNotes);
+
+  // Filter to section range
+  return events.filter(e => e.stepIndex < totalSteps);
 }
 
 export { GENRE_MOTIF_CONFIG, SECTION_REGISTER, PHRASE_TEMPLATES };

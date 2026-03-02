@@ -341,6 +341,75 @@ export function generateClap(opts = {}) {
   return lowPass(highPass(output, 800), 5000);
 }
 
+/**
+ * Generate a tom drum sample.
+ * Pitched sine body with noise burst and pitch envelope decay.
+ */
+export function generateTom(opts = {}) {
+  const {
+    freq = 150,
+    duration = 0.4,
+    gain = 0.7,
+  } = opts;
+
+  const numSamples = durationToSamples(duration);
+  const output = new Float32Array(numSamples);
+
+  for (let i = 0; i < numSamples; i++) {
+    const t = i / SAMPLE_RATE;
+    const env = Math.exp(-t * 8);
+
+    // Pitch envelope: drops from freq*1.5 to freq
+    const pitchEnv = freq * (1 + 0.5 * Math.exp(-t * 30));
+    const phase = TWO_PI * pitchEnv * t;
+
+    // Sine body + noise burst
+    const body = sine(phase) * 0.7 + noise() * 0.3 * Math.exp(-t * 20);
+    output[i] = body * env * gain;
+  }
+
+  return lowPass(output, 3000);
+}
+
+/**
+ * Generate an impact hit for section entrances.
+ * Sub bass (60Hz) + noise burst + reverse cymbal tail.
+ * Returns null for lofi/jazz (too aggressive).
+ */
+export function generateImpactHit(genre, opts = {}) {
+  const {
+    duration = 0.8,
+    gain = 0.7,
+  } = opts;
+
+  // No impact for gentle genres
+  if (genre === 'lofi' || genre === 'jazz') return null;
+
+  const numSamples = durationToSamples(duration);
+  const output = new Float32Array(numSamples);
+
+  for (let i = 0; i < numSamples; i++) {
+    const t = i / SAMPLE_RATE;
+
+    // Sub bass (60Hz) with fast decay
+    const sub = sine(TWO_PI * 60 * t) * Math.exp(-t * 6) * 0.5;
+
+    // Noise burst
+    const noiseBurst = noise() * Math.exp(-t * 15) * 0.3;
+
+    // Reverse cymbal tail: amplitude rises then cuts
+    const reverseCymbal = t < duration * 0.6
+      ? noise() * Math.pow(t / (duration * 0.6), 2) * 0.15
+      : 0;
+
+    output[i] = (sub + noiseBurst + reverseCymbal) * gain;
+  }
+
+  // Bandpass the noise component while keeping sub
+  const filtered = lowPass(output, 5000);
+  return filtered;
+}
+
 // ─── Passion Engine: Sound Warmth Helpers ─────────────────────
 
 /**

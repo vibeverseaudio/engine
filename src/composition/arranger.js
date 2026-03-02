@@ -10,7 +10,7 @@
  */
 
 import { durationToSamples } from '../utils/music-theory.js';
-import { SAMPLE_RATE, noise } from '../generator.js';
+import { SAMPLE_RATE, noise, generateTom } from '../generator.js';
 
 // ─── Energy Curve ────────────────────────────────────────────
 
@@ -258,65 +258,125 @@ export function variateDrumPattern(basePattern, barInSection, totalBars, energy,
 // ─── Transitions ─────────────────────────────────────────────
 
 /**
+ * Select the appropriate fill type based on genre and transition context.
+ */
+function selectFillType(fromSection, toSection, genre) {
+  if (fromSection === 'buildup' && toSection === 'drop') return 'silence-gap';
+  if (toSection !== 'chorus' && toSection !== 'drop') return 'none';
+
+  const genreFills = {
+    edm:    ['kick-buildup', 'snare-roll'],
+    house:  ['kick-buildup', 'snare-roll'],
+    dnb:    ['kick-buildup', 'tom-cascade'],
+    rock:   ['tom-cascade', 'snare-roll'],
+    pop:    ['snare-roll', 'tom-cascade'],
+    hiphop: ['snare-roll'],
+    trap:   ['snare-roll'],
+    lofi:   ['simple-fill'],
+    jazz:   ['simple-fill'],
+  };
+
+  const options = genreFills[genre] || ['snare-roll'];
+  return options[Math.floor(Math.random() * options.length)];
+}
+
+/**
  * Generate transition audio between sections.
  *
  * @param {string} fromSection - Current section name
  * @param {string} toSection - Next section name
  * @param {number} barDuration - Duration of one bar in seconds
  * @param {number} energy - Current energy level
+ * @param {string} genre - Genre name for fill type selection
  * @returns {{ type: string, audio: Float32Array|null, offsetBeats: number }} Transition data
  */
-export function generateTransition(fromSection, toSection, barDuration, _energy) {
+export function generateTransition(fromSection, toSection, barDuration, _energy, genre = 'pop') {
   const stepDuration = barDuration / 16;
+  const fillType = selectFillType(fromSection, toSection, genre);
 
   // Buildup → drop: 1-beat silence gap
-  if (fromSection === 'buildup' && toSection === 'drop') {
+  if (fillType === 'silence-gap') {
     const silenceDuration = barDuration / 4; // 1 beat
     return {
       type: 'silence-gap',
       audio: null,
       silenceDuration,
-      offsetBeats: -1, // Applied to the last beat of the previous section
+      offsetBeats: -1,
     };
   }
 
-  // Any section → chorus/drop: snare roll fill
-  if (toSection === 'chorus' || toSection === 'drop') {
-    const fillDuration = barDuration / 2; // Last 2 beats
-    const fillSamples = durationToSamples(fillDuration);
-    const audio = new Float32Array(fillSamples);
-
-    // Snare roll with increasing density and volume
-    const stepsInFill = 8; // 8 sixteenth notes
-    const stepSamples = durationToSamples(stepDuration);
-
-    for (let step = 0; step < stepsInFill; step++) {
-      const progress = step / stepsInFill;
-      const velocity = 0.3 + 0.7 * progress; // Crescendo
-      const offset = step * stepSamples;
-
-      // Generate a quick noise burst (snare-like)
-      const hitDuration = Math.floor(SAMPLE_RATE * 0.04);
-      for (let i = 0; i < hitDuration && offset + i < fillSamples; i++) {
-        const env = Math.exp(-i / (SAMPLE_RATE * 0.015));
-        audio[offset + i] += noise() * env * velocity * 0.4;
-      }
-    }
-
-    return { type: 'snare-roll', audio, offsetBeats: -2 };
-  }
-
-  // Verse → bridge or breakdown: gentle fade
-  if (toSection === 'bridge' || toSection === 'breakdown') {
+  if (fillType === 'none') {
     return { type: 'none', audio: null, offsetBeats: 0 };
   }
 
-  return { type: 'none', audio: null, offsetBeats: 0 };
+  const fillDuration = barDuration / 2; // Last 2 beats
+  const fillSamples = durationToSamples(fillDuration);
+  const audio = new Float32Array(fillSamples);
+  const stepSamples = durationToSamples(stepDuration);
+
+  if (fillType === 'snare-roll') {
+    // Snare roll with tonal component and crescendo
+    const stepsInFill = 8;
+    for (let step = 0; step < stepsInFill; step++) {
+      const progress = step / stepsInFill;
+      const velocity = 0.3 + 0.7 * progress;
+      const offset = step * stepSamples;
+      const hitDuration = Math.floor(SAMPLE_RATE * 0.04);
+      for (let i = 0; i < hitDuration && offset + i < fillSamples; i++) {
+        const env = Math.exp(-i / (SAMPLE_RATE * 0.015));
+        // Noise + tonal component at 200Hz
+        const tonal = Math.sin(2 * Math.PI * 200 * i / SAMPLE_RATE) * 0.15;
+        audio[offset + i] += (noise() * 0.4 + tonal) * env * velocity;
+      }
+    }
+  } else if (fillType === 'tom-cascade') {
+    // 4 descending toms over 2 beats
+    const tomFreqs = [200, 150, 120, 80];
+    const tomDuration = fillDuration / 4;
+    for (let t = 0; t < tomFreqs.length; t++) {
+      const tomAudio = generateTom({ freq: tomFreqs[t], duration: tomDuration, gain: 0.5 + 0.1 * t });
+      const offset = Math.floor(t * (fillSamples / 4));
+      for (let i = 0; i < tomAudio.length && offset + i < fillSamples; i++) {
+        audio[offset + i] += tomAudio[i];
+      }
+    }
+  } else if (fillType === 'kick-buildup') {
+    // Kick hits with doubling speed: quarter → 8th → 16th → 32nd in last 2 beats
+    const divisions = [1, 2, 4, 8]; // Number of hits per segment
+    const segmentSamples = Math.floor(fillSamples / divisions.length);
+    for (let seg = 0; seg < divisions.length; seg++) {
+      const numHits = divisions[seg];
+      const hitGap = Math.floor(segmentSamples / numHits);
+      for (let h = 0; h < numHits; h++) {
+        const offset = seg * segmentSamples + h * hitGap;
+        const hitDuration = Math.floor(SAMPLE_RATE * 0.03);
+        const velocity = 0.4 + 0.15 * seg;
+        for (let i = 0; i < hitDuration && offset + i < fillSamples; i++) {
+          const t = i / SAMPLE_RATE;
+          const pitchEnv = 60 + 20 * Math.exp(-t * 30);
+          audio[offset + i] += Math.sin(2 * Math.PI * pitchEnv * t) * Math.exp(-t * 12) * velocity;
+        }
+      }
+    }
+  } else if (fillType === 'simple-fill') {
+    // Simple 2-hit fill for gentle genres
+    const hitPositions = [0, Math.floor(fillSamples * 0.5)];
+    for (const offset of hitPositions) {
+      const hitDuration = Math.floor(SAMPLE_RATE * 0.05);
+      for (let i = 0; i < hitDuration && offset + i < fillSamples; i++) {
+        const env = Math.exp(-i / (SAMPLE_RATE * 0.02));
+        audio[offset + i] += noise() * env * 0.25;
+      }
+    }
+  }
+
+  return { type: fillType, audio, offsetBeats: -2 };
 }
 
 /**
  * Generate a noise riser (ascending filtered white noise) for buildup sections.
  * Creates the "whoosh" that builds tension before a drop.
+ * Two cascaded filters for steeper sweep, pitched sine underneath, exponential amplitude.
  *
  * @param {number} duration - Duration in seconds
  * @param {number} gain - Output gain (0-1)
@@ -326,25 +386,32 @@ export function generateNoiseRiser(duration, gain = 0.3) {
   const numSamples = durationToSamples(duration);
   const audio = new Float32Array(numSamples);
 
-  // Simple one-pole filter state
-  let filterState = 0;
+  // Two cascaded one-pole filters for steeper sweep
+  let filterState1 = 0;
+  let filterState2 = 0;
 
   for (let i = 0; i < numSamples; i++) {
     const progress = i / numSamples;
 
-    // Amplitude: crescendo
-    const amplitude = progress * progress * gain;
+    // Exponential amplitude ramp: Math.pow(progress, 4) for dramatic build
+    const amplitude = Math.pow(progress, 4) * gain;
 
-    // Filter cutoff: sweeps from 200Hz to 8000Hz
-    const cutoff = 200 + 7800 * progress * progress;
+    // Filter cutoff: sweeps from 200Hz to 10000Hz
+    const cutoff = 200 + 9800 * progress * progress;
     const rc = 1 / (2 * Math.PI * cutoff);
     const dt = 1 / SAMPLE_RATE;
     const alpha = dt / (rc + dt);
 
+    // Cascaded filtering for steeper slope
     const raw = noise();
-    filterState += alpha * (raw - filterState);
+    filterState1 += alpha * (raw - filterState1);
+    filterState2 += alpha * (filterState1 - filterState2);
 
-    audio[i] = filterState * amplitude;
+    // Pitched sine sweep underneath (100Hz → 2kHz)
+    const sineFreq = 100 + 1900 * progress * progress;
+    const sineSweep = Math.sin(2 * Math.PI * sineFreq * i / SAMPLE_RATE) * 0.2 * progress;
+
+    audio[i] = (filterState2 + sineSweep) * amplitude;
   }
 
   return audio;

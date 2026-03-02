@@ -210,20 +210,46 @@ async function composeSong(opts = {}) {
     await catalog.load();
   }
 
-  // Create composer
-  const composer = new Composer({
+  const composerOpts = {
     key: opts.key || pick(NOTE_NAMES),
     bpm: opts.bpm || pick([85, 90, 100, 110, 120, 128, 140]),
     genre: opts.genre || pick(['pop', 'lofi', 'edm', 'hiphop', 'rock']),
     structure: opts.structure || 'simple',
     catalog,
-  });
+  };
 
-  // Load catalog samples
-  await composer.resolveSamples();
+  // Auto-retry: if score < 50, retry up to 3 times, keep best
+  const MAX_ATTEMPTS = 3;
+  let bestArrangement = null;
+  let bestScore = -1;
+  let bestComposer = null;
+  let attempts = 0;
 
-  // Compose the arrangement
-  const arrangement = composer.compose();
+  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+    const composer = new Composer(composerOpts);
+    await composer.resolveSamples();
+    const arrangement = composer.compose();
+    const quickEval = evaluateSong(arrangement);
+    const score = quickEval.summary.score;
+    attempts++;
+
+    if (score > bestScore) {
+      bestScore = score;
+      bestArrangement = arrangement;
+      bestComposer = composer;
+    }
+
+    if (score >= 50) break;
+    if (attempt < MAX_ATTEMPTS - 1) {
+      console.log(`   Attempt ${attempt + 1}: score ${score}/100 (below threshold, retrying...)`);
+    }
+  }
+  if (attempts > 1) {
+    console.log(`   Best score after ${attempts} attempt(s): ${bestScore}/100`);
+  }
+
+  const composer = bestComposer;
+  const arrangement = bestArrangement;
 
   // Mix it down
   console.log('\n--- Mixing ---');
@@ -267,7 +293,12 @@ async function composeSong(opts = {}) {
   // Evaluate song quality
   const evalResults = evaluateSong(arrangement, audio.left);
   console.log(`\n--- Evaluation (${evalResults.summary.score}/100) ---`);
-  console.log(formatReport(evalResults));
+  if (opts.showEvaluation) {
+    console.log(formatReport(evalResults));
+  } else {
+    const { pass, warn, error } = evalResults.summary;
+    console.log(`   ${pass} pass, ${warn} warn, ${error} error`);
+  }
 
   console.log(`\n=== Done! ===`);
   console.log(`Full mix:  ${result.path}`);
@@ -644,13 +675,17 @@ switch (command) {
   case 'generate':
     generateSamples().catch(console.error);
     break;
-  case 'compose':
+  case 'compose': {
+    const composeArgs = process.argv.slice(3).filter(a => !a.startsWith('--'));
+    const showEval = process.argv.includes('--evaluate');
     composeSong({
-      key: process.argv[3],
-      bpm: process.argv[4] ? parseInt(process.argv[4]) : undefined,
-      genre: process.argv[5],
+      key: composeArgs[0],
+      bpm: composeArgs[1] ? parseInt(composeArgs[1]) : undefined,
+      genre: composeArgs[2],
+      showEvaluation: showEval,
     }).catch(console.error);
     break;
+  }
   case 'catalog':
     showCatalog().catch(console.error);
     break;

@@ -350,4 +350,53 @@ export function injectChromaticChord(chords, key, insertAt, type = 'borrowed') {
   return modified;
 }
 
+// ─── Shared Chord-Timing Utilities ──────────────────────────
+
+/**
+ * Get the chord sounding at a given beat position, using harmonic rhythm.
+ * Single source of truth for chord timing across bass, melody, and evaluation.
+ *
+ * @param {Array} progression - Realized chord progression
+ * @param {number} beatIndex - Beat position (0-indexed, wraps around)
+ * @param {number[]} harmonicBeats - Beat durations per chord from getHarmonicRhythm()
+ * @returns {{ chord: Object, chordIndex: number, beatInChord: number, isChordBoundary: boolean }}
+ */
+export function getChordAtBeat(progression, beatIndex, harmonicBeats) {
+  const totalBeats = harmonicBeats.reduce((a, b) => a + b, 0);
+  const cycleBeat = ((beatIndex % totalBeats) + totalBeats) % totalBeats;
+
+  let accumulated = 0;
+  for (let ci = 0; ci < progression.length; ci++) {
+    const start = accumulated;
+    const end = accumulated + harmonicBeats[ci];
+    if (cycleBeat >= start && cycleBeat < end) {
+      return {
+        chord: progression[ci],
+        chordIndex: ci,
+        beatInChord: cycleBeat - start,
+        isChordBoundary: cycleBeat === start,
+      };
+    }
+    accumulated = end;
+  }
+  // Fallback
+  return { chord: progression[0], chordIndex: 0, beatInChord: 0, isChordBoundary: true };
+}
+
+/**
+ * Get beat positions where chord changes occur.
+ *
+ * @param {number[]} harmonicBeats - Beat durations per chord
+ * @returns {number[]} Array of beat positions where new chords start
+ */
+export function getChordChangeBeatPositions(harmonicBeats) {
+  const positions = [0];
+  let beat = 0;
+  for (const dur of harmonicBeats) {
+    beat += dur;
+    positions.push(beat);
+  }
+  return positions;
+}
+
 export { SECTION_PROGRESSIONS };

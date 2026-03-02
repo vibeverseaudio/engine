@@ -29,13 +29,14 @@ import {
   generateSynth,
   generatePad,
   generateArp,
+  generateImpactHit,
   SAMPLE_RATE,
 } from './generator.js';
 
 import { statSync } from 'fs';
 import { WavWriter } from './utils/wav-writer.js';
 import { MarkovMelody } from './composition/markov-melody.js';
-import { humanizePattern, humanizeVelocity, applySwing } from './composition/humanize.js';
+import { humanizePattern, humanizeVelocity, applySwing, applyVelocityCurve, dynamicSwell } from './composition/humanize.js';
 import { loadSampleAudio, transposeSample, fitToLength, normalizeSample, clearCache } from './sample-loader.js';
 import { similarity } from './analysis/sample-similarity.js';
 import {
@@ -47,8 +48,8 @@ import {
   getSectionVariation,
   getBassPattern,
 } from './composition/arranger.js';
-import { generateMotifMelody, generateSeedMotif } from './composition/motif-melody.js';
-import { selectProgressionsForSong, injectChromaticChord, getHarmonicRhythm } from './composition/emotional-chords.js';
+import { generateMotifMelody, generateSeedMotif, generateCounterMelody } from './composition/motif-melody.js';
+import { selectProgressionsForSong, injectChromaticChord, getHarmonicRhythm, getChordAtBeat } from './composition/emotional-chords.js';
 
 // Max file size for one-shot samples (~2s of mono 16-bit 44100Hz audio).
 // Filters out full tracks mislabeled as one-shots in the catalog.
@@ -501,7 +502,7 @@ export class Composer {
       // Generate transition to next section
       const nextSection = si < sections.length - 1 ? sections[si + 1] : null;
       const transition = nextSection
-        ? generateTransition(sectionName, nextSection, this.barDuration, sectionEnergy[sectionEnergy.length - 1]?.energy || 0.5)
+        ? generateTransition(sectionName, nextSection, this.barDuration, sectionEnergy[sectionEnergy.length - 1]?.energy || 0.5, this.genre)
         : null;
 
       const section = this.composeSection(sectionName, progression, drumPattern, {
@@ -574,20 +575,50 @@ export class Composer {
     const bassActive = sectionActivation
       ? activeBars('bass') >= activationThreshold
       : sectionName !== 'intro' || intensity >= 0.5;
-    const bassTrack = bassActive
+    const bassResult = bassActive
       ? this.generateBassSection(progression, barsPerSection, intensity, sectionName, { sectionEnergy, variation, harmonicRhythmType })
       : null;
+    // generateBassSection now returns { buffer, noteLog } or null
+    const bassTrack = bassResult?.buffer ?? bassResult;
+    const bassNoteLog = bassResult?.noteLog ?? [];
 
     // Melody: energy-driven threshold based on majority of bars
     const melodyActive = sectionActivation
       ? activeBars('melody') >= activationThreshold
       : ['chorus', 'drop', 'bridge'].includes(sectionName);
     let melodyTrack = null;
+    let melodyEvents = null;
     if (melodyActive) {
-      melodyTrack = this.generateMelodySection(
+      const melodyResult = this.generateMelodySection(
         progression, barsPerSection, intensity,
-        { sectionName, sectionEnergy, variation, occurrence: opts.occurrence }
+        { sectionName, sectionEnergy, variation, occurrence: opts.occurrence, harmonicRhythmType }
       );
+      melodyTrack = melodyResult.buffer;
+      melodyEvents = melodyResult.events;
+    }
+
+    // Counter-melody: generate when arranger flags it (verse 3+, etc.)
+    let counterMelodyTrack = null;
+    if (variation.addCounterMelody && melodyActive && this._songSeedMotif) {
+      const counterEvents = generateCounterMelody({
+        key: this.key,
+        scaleName: this.genre === 'lofi' ? 'pentatonicMinor' :
+                   this.genre === 'edm' ? 'minor' :
+                   this.genre === 'hiphop' ? 'pentatonicMinor' : 'major',
+        progression,
+        bars: barsPerSection,
+        genre: this.genre,
+        sectionName,
+        seedMotif: this._songSeedMotif,
+        primaryEvents: melodyEvents || [],
+        harmonicRhythmType,
+      });
+
+      if (counterEvents.length > 0) {
+        counterMelodyTrack = this.renderMelodyEvents(
+          counterEvents, barsPerSection, 0.45, sectionName, sectionEnergy, intensity
+        );
+      }
     }
 
     // Arp: energy-driven threshold based on majority of bars
@@ -613,6 +644,15 @@ export class Composer {
       drumTracks._transitionOffsetBeats = transition.offsetBeats;
     }
 
+    // Overlay impact hit at the beginning of chorus/drop sections
+    if (sectionName === 'chorus' || sectionName === 'drop') {
+      const impactHit = generateImpactHit(this.genre);
+      if (impactHit) {
+        if (!drumTracks.kick) drumTracks.kick = new Float32Array(durationToSamples(barsPerSection * this.barDuration));
+        WavWriter.overlay(drumTracks.kick, impactHit, 0, 0.4);
+      }
+    }
+
     // Handle silence-gap transitions (buildup → drop)
     // Mute the last beat of all tracks to create dramatic silence before the drop
     if (transition && transition.type === 'silence-gap') {
@@ -634,7 +674,7 @@ export class Composer {
       }
 
       // Mute harmonic tracks
-      const harmonicBufs = [chordTrack, bassTrack, melodyTrack, arpTrack];
+      const harmonicBufs = [chordTrack, bassTrack, melodyTrack, arpTrack, counterMelodyTrack];
       for (const buf of harmonicBufs) {
         if (!buf) continue;
         for (let i = muteStart; i < buf.length; i++) {
@@ -656,9 +696,14 @@ export class Composer {
       chords: chordTrack,
       bass: bassTrack,
       melody: melodyTrack,
+      counterMelody: counterMelodyTrack,
       arp: arpTrack,
       // Energy data for section-aware mixing
       energyCurve: sectionEnergy || [],
+      // Metadata for evaluation
+      variation,
+      _bassNotes: bassNoteLog,
+      _progression: progression,
     };
   }
 
@@ -761,11 +806,15 @@ export class Composer {
           const useOpenHat = element === 'hihat' && variation.addOpenHat && bar % 2 === 1;
           const sound = useOpenHat && openHatSound ? openHatSound : hitSound;
 
+          // Section progress for dynamic swell
+          const sectionProgress = bars > 1 ? bar / (bars - 1) : 0.5;
+          const swellMul = dynamicSwell(sectionName, sectionProgress);
+
           for (const event of events) {
             const globalOffset = bar * 16 * stepSamples + event.offset;
             if (globalOffset >= 0 && globalOffset < totalSamples) {
-              // Scale gain by activation fade and energy
-              let gain = event.velocity * barEnergy;
+              // Apply genre velocity curve, dynamic swell, and energy
+              let gain = applyVelocityCurve(event.velocity, this.genre, element) * swellMul * barEnergy;
               if (sectionActivation && sectionActivation[bar]?.[element]) {
                 gain *= sectionActivation[bar][element].gain;
               }
@@ -908,24 +957,21 @@ export class Composer {
 
     const beatSamples = durationToSamples(this.beatDuration);
 
-    // Build chord schedule from harmonic rhythm
+    // Use shared chord-timing utility
     const harmonicBeats = getHarmonicRhythm(harmonicRhythmType, progression.length);
-    let totalChordBeats = 0;
-    const chordSchedule = [];
-    for (let ci = 0; ci < progression.length; ci++) {
-      chordSchedule.push({ chord: progression[ci], startBeat: totalChordBeats, durationBeats: harmonicBeats[ci] });
-      totalChordBeats += harmonicBeats[ci];
-    }
-    const getChordAtBeat = (beat) => {
-      const cycleBeat = beat % totalChordBeats;
-      for (const entry of chordSchedule) {
-        if (cycleBeat >= entry.startBeat && cycleBeat < entry.startBeat + entry.durationBeats) {
-          return entry.chord;
-        }
-      }
-      return chordSchedule[0].chord;
+
+    /**
+     * Get a walking bass note (3rd, 5th, or 7th of the chord) for non-root beats.
+     */
+    const getWalkingBassNote = (chord) => {
+      const notes = chord.notes || [];
+      if (notes.length < 2) return chord.root;
+      // Pick 3rd or 5th (skip root at index 0)
+      const choices = notes.slice(1).map(n => n.replace(/\d$/, ''));
+      return pick(choices);
     };
 
+    const noteLog = [];
     const resolved = this._resolvedSamples['bass'];
 
     if (resolved) {
@@ -957,12 +1003,21 @@ export class Composer {
 
         for (let beat = 0; beat < 4; beat++) {
           if (beatPattern[beat] > 0) {
-            const chord = getChordAtBeat(bar * 4 + beat);
-            let audio = baseKey ? transposeSample(baseSample, baseKey, chord.root) : baseSample;
+            const info = getChordAtBeat(progression, bar * 4 + beat, harmonicBeats);
+            const chord = info.chord;
+
+            // Walking bass: on non-root beats at high energy, play chord tones
+            let noteRoot = chord.root;
+            if (!info.isChordBoundary && (barEnergy > 0.6 || variation.busierBass)) {
+              noteRoot = getWalkingBassNote(chord);
+            }
+
+            let audio = baseKey ? transposeSample(baseSample, baseKey, noteRoot) : baseSample;
             audio = fitToLength(audio, noteDurationSamples);
             audio = normalizeSample(audio, 0.6 * barEnergy * beatPattern[beat]);
             const offset = bar * barSamples + beat * beatSamples;
             WavWriter.overlay(buffer, audio, offset, 1.0);
+            noteLog.push({ beat: bar * 4 + beat, note: noteRoot, chordRoot: chord.root });
           }
         }
       }
@@ -978,8 +1033,16 @@ export class Composer {
 
         for (let beat = 0; beat < 4; beat++) {
           if (beatPattern[beat] > 0) {
-            const chord = getChordAtBeat(bar * 4 + beat);
-            const bassNote = `${chord.root}2`;
+            const info = getChordAtBeat(progression, bar * 4 + beat, harmonicBeats);
+            const chord = info.chord;
+
+            // Walking bass: on non-root beats at high energy, play chord tones
+            let noteRoot = chord.root;
+            if (!info.isChordBoundary && (barEnergy > 0.6 || variation.busierBass)) {
+              noteRoot = getWalkingBassNote(chord);
+            }
+
+            const bassNote = `${noteRoot}2`;
             const bassAudio = generateBass(bassNote, {
               duration: this.beatDuration * 0.9,
               type: bassType,
@@ -987,8 +1050,68 @@ export class Composer {
             });
             const offset = bar * barSamples + beat * beatSamples;
             WavWriter.overlay(buffer, bassAudio, offset, 1.0);
+            noteLog.push({ beat: bar * 4 + beat, note: noteRoot, chordRoot: chord.root });
           }
         }
+      }
+    }
+
+    return { buffer, noteLog };
+  }
+
+  /**
+   * Render melody events to an audio buffer.
+   * Shared by primary melody and counter-melody.
+   */
+  renderMelodyEvents(events, bars, baseGain, sectionName, sectionEnergy, intensity) {
+    const barSamples = durationToSamples(this.barDuration);
+    const totalSamples = bars * barSamples;
+    const stepSamples = durationToSamples(this.stepDuration);
+    const buffer = new Float32Array(totalSamples);
+
+    const melodyWaveform = this.genre === 'edm' ? 'sawtooth' :
+                           this.genre === 'lofi' ? 'sine' : 'triangle';
+
+    for (const event of events) {
+      if (!event.note || event.isRest) continue;
+
+      const barIdx = Math.floor(event.stepIndex / 16);
+      const barEnergy = sectionEnergy && sectionEnergy[barIdx]
+        ? sectionEnergy[barIdx].energy : intensity;
+
+      const rawVelocity = this.humanize
+        ? humanizeVelocity(event.velocity, event.stepIndex, { variation: 0.15 })
+        : event.velocity;
+
+      const sectionProgress = bars > 1 ? barIdx / (bars - 1) : 0.5;
+      const velocity = applyVelocityCurve(rawVelocity, this.genre, 'melody') * dynamicSwell(sectionName, sectionProgress);
+
+      let timingOffset = 0;
+      if (this.humanize) {
+        timingOffset = applySwing(event.stepIndex, stepSamples, this.genre === 'lofi' ? 0.15 : 0.05);
+      }
+
+      const melodyCutoff = this.genre === 'lofi' ? 1500 + 800 * barEnergy :
+                           this.genre === 'jazz' ? 2000 + 1000 * barEnergy :
+                           this.genre === 'edm' ? 3000 + 2000 * barEnergy :
+                           2500 + 1500 * barEnergy;
+
+      const noteDuration = (event.duration || 2) * this.stepDuration;
+
+      const noteAudio = generateSynth(event.note, {
+        duration: noteDuration,
+        waveform: melodyWaveform,
+        gain: baseGain * barEnergy * velocity,
+        attack: this.genre === 'lofi' ? 0.03 : 0.01,
+        decay: 0.1,
+        sustain: 0.5,
+        release: this.genre === 'lofi' ? 0.2 : 0.1,
+        filterCutoff: melodyCutoff,
+      });
+
+      const offset = event.stepIndex * stepSamples + timingOffset;
+      if (offset >= 0 && offset < totalSamples) {
+        WavWriter.overlay(buffer, noteAudio, Math.floor(offset), 1.0);
       }
     }
 
@@ -1000,7 +1123,7 @@ export class Composer {
    * Uses motif-based melody as primary generator, Markov chain as fallback.
    */
   generateMelodySection(progression, bars, intensity, opts = {}) {
-    const { sectionName = 'chorus', sectionEnergy = null, variation = {}, occurrence = 1 } = opts;
+    const { sectionName = 'chorus', sectionEnergy = null, variation = {}, occurrence = 1, harmonicRhythmType = 'whole' } = opts;
     const barSamples = durationToSamples(this.barDuration);
     const totalSamples = bars * barSamples;
     const buffer = new Float32Array(totalSamples);
@@ -1015,7 +1138,7 @@ export class Composer {
       audio = fitToLength(audio, totalSamples);
       audio = normalizeSample(audio, 0.35 * intensity);
       WavWriter.overlay(buffer, audio, 0, 1.0);
-      return buffer;
+      return { buffer, events: [] };
     }
 
     // --- Motif-based melody (primary) ---
@@ -1034,55 +1157,15 @@ export class Composer {
       variation,
       seedMotif: this._songSeedMotif || null,
       occurrence,
+      harmonicRhythmType,
     });
 
-    // Genre-aware synth voicing
-    const melodyWaveform = this.genre === 'edm' ? 'sawtooth' :
-                           this.genre === 'lofi' ? 'sine' : 'triangle';
+    const renderedBuffer = this.renderMelodyEvents(
+      melodyEvents, bars, 0.3, sectionName, sectionEnergy, intensity
+    );
+    WavWriter.overlay(buffer, renderedBuffer, 0, 1.0);
 
-    for (const event of melodyEvents) {
-      if (!event.note || event.isRest) continue;
-
-      // Per-bar energy for dynamic expression
-      const barIdx = Math.floor(event.stepIndex / 16);
-      const barEnergy = sectionEnergy && sectionEnergy[barIdx]
-        ? sectionEnergy[barIdx].energy : intensity;
-
-      const velocity = this.humanize
-        ? humanizeVelocity(event.velocity, event.stepIndex, { variation: 0.15 })
-        : event.velocity;
-
-      let timingOffset = 0;
-      if (this.humanize) {
-        timingOffset = applySwing(event.stepIndex, stepSamples, this.genre === 'lofi' ? 0.15 : 0.05);
-      }
-
-      const melodyCutoff = this.genre === 'lofi' ? 1500 + 800 * barEnergy :
-                           this.genre === 'jazz' ? 2000 + 1000 * barEnergy :
-                           this.genre === 'edm' ? 3000 + 2000 * barEnergy :
-                           2500 + 1500 * barEnergy;
-
-      // Variable note duration from motif rhythm
-      const noteDuration = (event.duration || 2) * this.stepDuration;
-
-      const noteAudio = generateSynth(event.note, {
-        duration: noteDuration,
-        waveform: melodyWaveform,
-        gain: 0.3 * barEnergy * velocity,
-        attack: this.genre === 'lofi' ? 0.03 : 0.01,
-        decay: 0.1,
-        sustain: 0.5,
-        release: this.genre === 'lofi' ? 0.2 : 0.1,
-        filterCutoff: melodyCutoff,
-      });
-
-      const offset = event.stepIndex * stepSamples + timingOffset;
-      if (offset >= 0 && offset < totalSamples) {
-        WavWriter.overlay(buffer, noteAudio, Math.floor(offset), 1.0);
-      }
-    }
-
-    return buffer;
+    return { buffer, events: melodyEvents };
   }
 
   /**

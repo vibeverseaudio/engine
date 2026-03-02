@@ -19,7 +19,7 @@ const HUMANIZE_PRESETS = {
     swing: 0.15,           // Moderate swing
     velocityVariation: 0.2, // Wide dynamics
     timingJitter: 0.012,    // Loose timing (in fraction of step)
-    ghostNoteChance: 0,     // Disabled — causes delay-like doubling
+    ghostNoteChance: 0.08,  // Subtle ghost notes for groove
     accentStrength: 0.3,    // Soft accents
     driftAmount: 0.005,     // Slight tempo drift
   },
@@ -59,7 +59,7 @@ const HUMANIZE_PRESETS = {
     swing: 0.03,
     velocityVariation: 0.2,
     timingJitter: 0.01,
-    ghostNoteChance: 0,
+    ghostNoteChance: 0.06,  // Subtle ghost notes for feel
     accentStrength: 0.4,
     driftAmount: 0.004,
   },
@@ -67,7 +67,7 @@ const HUMANIZE_PRESETS = {
     swing: 0.25,
     velocityVariation: 0.3,
     timingJitter: 0.02,
-    ghostNoteChance: 0,
+    ghostNoteChance: 0.12,  // Jazz thrives on ghost notes
     accentStrength: 0.25,
     driftAmount: 0.008,
   },
@@ -75,7 +75,7 @@ const HUMANIZE_PRESETS = {
     swing: 0.1,
     velocityVariation: 0.15,
     timingJitter: 0.006,
-    ghostNoteChance: 0,
+    ghostNoteChance: 0.10,  // Ghost hi-hats are signature trap
     accentStrength: 0.4,
     driftAmount: 0.001,
   },
@@ -286,4 +286,125 @@ export function humanizePattern(pattern, stepDurationSamples, genre = 'pop', ove
   return events;
 }
 
-export { HUMANIZE_PRESETS, ACCENT_PATTERNS };
+// ─── Velocity Curves ────────────────────────────────────────
+
+/**
+ * Per-genre velocity curves that shape dynamic character.
+ * Each curve maps a raw velocity (0-1) to a shaped velocity.
+ */
+const VELOCITY_CURVES = {
+  lofi: {
+    // Concave curve: soft feel, compresses loud notes down
+    curve: (v) => Math.pow(v, 1.5),
+    perInstrument: null,
+  },
+  edm: {
+    // Hard floor: punchy, everything above 0.5 stays loud
+    curve: (v) => v < 0.3 ? v * 0.5 : 0.6 + 0.4 * ((v - 0.3) / 0.7),
+    perInstrument: null,
+  },
+  jazz: {
+    // Linear: full dynamic range preserved
+    curve: (v) => v,
+    perInstrument: null,
+  },
+  hiphop: {
+    // Stepped: kick/snare hard, everything else medium
+    curve: (v) => v,
+    perInstrument: {
+      kick: (v) => Math.max(0.7, v),
+      snare: (v) => Math.max(0.65, v),
+      hihat: (v) => v * 0.7,
+      bass: (v) => Math.max(0.6, v),
+    },
+  },
+  rock: {
+    // Compressed: narrow dynamic range, everything medium-loud
+    curve: (v) => 0.5 + 0.5 * v,
+    perInstrument: null,
+  },
+  trap: {
+    // Per-instrument: kick/snare hard, hi-hats dynamic
+    curve: (v) => v,
+    perInstrument: {
+      kick: (v) => Math.max(0.75, v),
+      snare: (v) => Math.max(0.7, v),
+      hihat: (v) => v * 0.8,
+      bass: (v) => Math.max(0.6, v),
+    },
+  },
+  pop: {
+    // Slightly compressed
+    curve: (v) => 0.3 + 0.7 * v,
+    perInstrument: null,
+  },
+  house: {
+    // Steady, punchy
+    curve: (v) => v < 0.3 ? v * 0.6 : 0.5 + 0.5 * ((v - 0.3) / 0.7),
+    perInstrument: null,
+  },
+  dnb: {
+    // Similar to EDM but with more dynamic range on hi-hats
+    curve: (v) => v < 0.25 ? v * 0.5 : 0.5 + 0.5 * ((v - 0.25) / 0.75),
+    perInstrument: null,
+  },
+};
+
+/**
+ * Apply genre-specific velocity curve to a raw velocity.
+ *
+ * @param {number} velocity - Raw velocity 0-1
+ * @param {string} genre - Genre name
+ * @param {string} [instrument] - Optional instrument name for per-instrument curves
+ * @returns {number} Shaped velocity 0-1
+ */
+export function applyVelocityCurve(velocity, genre, instrument = null) {
+  const config = VELOCITY_CURVES[genre] || VELOCITY_CURVES.pop;
+  const clamped = Math.max(0, Math.min(1, velocity));
+
+  // Per-instrument curve takes priority if available
+  if (instrument && config.perInstrument && config.perInstrument[instrument]) {
+    return Math.max(0, Math.min(1, config.perInstrument[instrument](clamped)));
+  }
+
+  return Math.max(0, Math.min(1, config.curve(clamped)));
+}
+
+/**
+ * Dynamic swell: velocity multiplier that varies with section progress.
+ * Creates natural dynamic arcs within sections.
+ *
+ * @param {string} sectionName - Section type
+ * @param {number} progress - Position within section 0-1
+ * @returns {number} Velocity multiplier (typically 0.4 - 1.2)
+ */
+export function dynamicSwell(sectionName, progress) {
+  switch (sectionName) {
+    case 'verse':
+      // Gentle rise: 0.8 → 1.0
+      return 0.8 + 0.2 * progress;
+    case 'chorus':
+    case 'drop':
+      // Dip then peak: starts strong, dips at 1/3, peaks at 2/3
+      return 0.9 + 0.2 * Math.sin(Math.PI * progress);
+    case 'buildup':
+      // Dramatic ramp: 0.4 → 1.2
+      return 0.4 + 0.8 * progress;
+    case 'breakdown':
+      // Steady low: 0.5
+      return 0.5;
+    case 'bridge':
+      // Rise and fall: peaks at midpoint
+      return 0.7 + 0.3 * Math.sin(Math.PI * progress);
+    case 'intro':
+      // Gentle rise: 0.5 → 0.8
+      return 0.5 + 0.3 * progress;
+    case 'outro':
+      // Fade: 0.8 → 0.4
+      return 0.8 - 0.4 * progress;
+    default:
+      return 1.0;
+  }
+}
+
+export { HUMANIZE_PRESETS, ACCENT_PATTERNS, VELOCITY_CURVES };

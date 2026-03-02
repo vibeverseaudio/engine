@@ -14,7 +14,7 @@ import { writeFile, mkdir } from 'fs/promises';
 import { join, dirname } from 'path';
 import { WavWriter } from './utils/wav-writer.js';
 import { durationToSamples } from './utils/music-theory.js';
-import { plateReverb, stereoDelay, compressor, eq3Band, saturation, chorus, bitcrusher, sidechainCompress, brickwallLimiter } from './effects.js';
+import { plateReverb, stereoDelay, compressor, eq3Band, saturation, chorus, bitcrusher, sidechainCompress, brickwallLimiter, haasWiden, midSideProcess } from './effects.js';
 import { resolveTrackEffects } from './genre-presets.js';
 
 // Default mix levels per instrument type
@@ -25,9 +25,10 @@ const DEFAULT_LEVELS = {
   hihat:  { gain: 0.45, pan: 0.2  },
   bass:   { gain: 0.75, pan: 0.0  },
   chords: { gain: 0.42, pan: -0.1 },
-  melody: { gain: 0.52, pan: 0.15 },
-  arp:    { gain: 0.40, pan: -0.2 },
-  pad:    { gain: 0.40, pan: 0.0  },
+  melody:       { gain: 0.52, pan: 0.15  },
+  counterMelody:{ gain: 0.38, pan: -0.15 },
+  arp:          { gain: 0.40, pan: -0.2  },
+  pad:          { gain: 0.40, pan: 0.0   },
 };
 
 // ─── Per-track send levels ───────────────────────────────────
@@ -39,9 +40,10 @@ const TRACK_SENDS = {
   hihat:  { reverb: 0.0,  delay: 0.0,  eq: { lowGain: -2, midGain: 0, highGain: 2 } },
   bass:   { reverb: 0.0,  delay: 0.0,  eq: { lowGain: 2, midGain: 0, highGain: -3 } },
   chords: { reverb: 0.20, delay: 0.05, eq: { lowGain: -3, midGain: 0, highGain: 1 } },
-  melody: { reverb: 0.15, delay: 0.08, eq: { lowGain: -2, midGain: 1, highGain: 2 } },
-  pad:    { reverb: 0.25, delay: 0.0,  eq: { lowGain: -3, midGain: -1, highGain: 1 } },
-  arp:    { reverb: 0.12, delay: 0.06, eq: { lowGain: -4, midGain: 0, highGain: 2 } },
+  melody:       { reverb: 0.15, delay: 0.08, eq: { lowGain: -2, midGain: 1, highGain: 2 } },
+  counterMelody:{ reverb: 0.22, delay: 0.10, eq: { lowGain: -3, midGain: 0, highGain: 1 } },
+  pad:          { reverb: 0.25, delay: 0.0,  eq: { lowGain: -3, midGain: -1, highGain: 1 } },
+  arp:          { reverb: 0.12, delay: 0.06, eq: { lowGain: -4, midGain: 0, highGain: 2 } },
 };
 
 // ─── Genre-aware effect presets ──────────────────────────────
@@ -95,6 +97,18 @@ const GENRE_PRESETS = {
 };
 
 const DEFAULT_PRESET = GENRE_PRESETS.pop;
+
+// Per-section stereo width multiplier for mid/side processing
+const SECTION_WIDTH = {
+  intro:     0.8,
+  verse:     1.0,
+  chorus:    1.2,
+  drop:      1.3,
+  bridge:    1.1,
+  buildup:   1.0,
+  breakdown: 1.5,
+  outro:     0.9,
+};
 
 export class Mixer {
   constructor(opts = {}) {
@@ -150,6 +164,7 @@ export class Mixer {
       sectionRanges.push({
         name: section.name,
         intensity: section.intensity,
+        variation: section.variation || {},
         startSample: sectionOffset,
         endSample: sectionOffset + sectionSamples,
       });
@@ -188,6 +203,7 @@ export class Mixer {
         chords: section.chords,
         bass: section.bass,
         melody: section.melody,
+        counterMelody: section.counterMelody,
         arp: section.arp,
         pad: section.pad,
       };
@@ -321,6 +337,50 @@ export class Mixer {
       right[i] += reverbReturn.right[i] * 0.7;
       left[i] += delayReturn[i] * 0.35;
       right[i] += delayReturn[i] * 0.35;
+    }
+
+    // Phase 3b: Per-section stereo width variation
+    if (sectionRanges.length > 0) {
+      const crossfadeSamples = Math.floor(this.sampleRate * 0.008); // 8ms crossfade
+
+      for (const range of sectionRanges) {
+        const start = range.startSample;
+        const end = Math.min(range.endSample, totalSamples);
+        const len = end - start;
+        if (len <= 0) continue;
+
+        let width = SECTION_WIDTH[range.name] || 1.0;
+        const widen = range.variation?.widenStereo;
+        if (widen) width *= 1.15;
+
+        // Extract section slices
+        const sliceL = left.slice(start, end);
+        const sliceR = right.slice(start, end);
+
+        // Apply mid/side width
+        const ms = midSideProcess(sliceL, sliceR, { width });
+
+        // Additionally apply Haas widening when variation requests it
+        let finalL = ms.left;
+        let finalR = ms.right;
+        if (widen) {
+          const haas = haasWiden(ms.left, ms.right, { delayMs: 6, amount: 0.3 });
+          finalL = haas.left;
+          finalR = haas.right;
+        }
+
+        // Write back with crossfade at boundaries
+        for (let i = 0; i < len; i++) {
+          let fade = 1.0;
+          if (i < crossfadeSamples && start > 0) {
+            fade = i / crossfadeSamples;
+          } else if (i >= len - crossfadeSamples && end < totalSamples) {
+            fade = (len - i) / crossfadeSamples;
+          }
+          left[start + i] = finalL[i] * fade + left[start + i] * (1 - fade);
+          right[start + i] = finalR[i] * fade + right[start + i] * (1 - fade);
+        }
+      }
     }
 
     // Phase 4: Section-aware master bus processing
@@ -550,7 +610,7 @@ export class Mixer {
       }
 
       // Harmonic stems
-      const harmonicTracks = { chords: section.chords, bass: section.bass, melody: section.melody, arp: section.arp };
+      const harmonicTracks = { chords: section.chords, bass: section.bass, melody: section.melody, counterMelody: section.counterMelody, arp: section.arp };
       for (const [name, buffer] of Object.entries(harmonicTracks)) {
         if (buffer) {
           if (!trackBuffers[name]) trackBuffers[name] = new Float32Array(totalSamples);

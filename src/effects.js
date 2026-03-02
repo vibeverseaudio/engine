@@ -580,4 +580,68 @@ export function brickwallLimiter(input, params = {}) {
   return output;
 }
 
+// ─── Stereo Width Effects ────────────────────────────────────
+
+/**
+ * Haas effect stereo widening.
+ * Delays the right channel by a small amount to create a wider stereo image.
+ *
+ * @param {Float32Array} left - Left channel
+ * @param {Float32Array} right - Right channel
+ * @param {Object} params
+ * @param {number} params.delayMs - Delay in milliseconds (1-30)
+ * @param {number} params.amount - Wet/dry blend (0=bypass, 1=full effect)
+ * @returns {{ left: Float32Array, right: Float32Array }}
+ */
+export function haasWiden(left, right, params = {}) {
+  const { delayMs = 8, amount = 0.3 } = params;
+  const len = left.length;
+  const outLeft = new Float32Array(len);
+  const outRight = new Float32Array(len);
+  const delaySamples = Math.floor((delayMs / 1000) * SAMPLE_RATE);
+
+  for (let i = 0; i < len; i++) {
+    outLeft[i] = left[i];
+    // Delayed right channel (wet) blended with original (dry)
+    const delayedIdx = i - delaySamples;
+    const delayed = delayedIdx >= 0 ? right[delayedIdx] : 0;
+    outRight[i] = right[i] * (1 - amount) + delayed * amount;
+  }
+
+  return { left: outLeft, right: outRight };
+}
+
+/**
+ * Mid/Side stereo width processing.
+ * Encodes to mid/side, scales the side channel by width, then decodes.
+ * width=0: mono, width=1: unchanged, width>1: wider.
+ *
+ * @param {Float32Array} left - Left channel
+ * @param {Float32Array} right - Right channel
+ * @param {Object} params
+ * @param {number} params.width - Width multiplier (0=mono, 1=unchanged, 2=wide)
+ * @returns {{ left: Float32Array, right: Float32Array }}
+ */
+export function midSideProcess(left, right, params = {}) {
+  const { width = 1.0 } = params;
+  const len = left.length;
+  const outLeft = new Float32Array(len);
+  const outRight = new Float32Array(len);
+
+  for (let i = 0; i < len; i++) {
+    // Encode to mid/side
+    const mid = (left[i] + right[i]) * 0.5;
+    const side = (left[i] - right[i]) * 0.5;
+
+    // Scale side by width
+    const wideSide = side * width;
+
+    // Decode back to L/R
+    outLeft[i] = mid + wideSide;
+    outRight[i] = mid - wideSide;
+  }
+
+  return { left: outLeft, right: outRight };
+}
+
 export { SAMPLE_RATE };

@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { GENRE_TRACK_PRESETS, PRESET_GENRES, resolveTrackEffects } from '../src/genre-presets.js';
 
-const VALID_TRACKS = ['kick', 'snare', 'clap', 'hihat', 'bass', 'chords', 'melody', 'arp', 'pad'];
+const VALID_TRACKS = ['kick', 'snare', 'clap', 'hihat', 'bass', 'chords', 'melody', 'counterMelody', 'arp', 'pad'];
 const INSERT_EFFECTS = ['compressor', 'saturation', 'chorus', 'bitcrusher', 'sidechain', 'eq'];
 const SEND_EFFECTS = ['reverb', 'delay'];
 const ALL_EFFECTS = [...INSERT_EFFECTS, ...SEND_EFFECTS];

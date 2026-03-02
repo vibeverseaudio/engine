@@ -153,6 +153,65 @@ export function evaluateAudio(buffer) {
   return checks;
 }
 
+// ─── Harmony Evaluation ─────────────────────────────────────
+
+/**
+ * Evaluate harmonic quality of the arrangement.
+ * Checks bass-chord alignment, climax positioning.
+ * @param {Object} arrangement - Composer output
+ * @returns {{ level: string, msg: string }[]}
+ */
+export function evaluateHarmony(arrangement) {
+  const checks = [];
+  const sections = arrangement.sections || [];
+
+  // 1. Bass-chord root alignment on downbeats
+  let totalDownbeats = 0;
+  let alignedDownbeats = 0;
+  for (const section of sections) {
+    const bassNotes = section._bassNotes || [];
+    const progression = section._progression || [];
+    if (!bassNotes.length || !progression.length) continue;
+
+    for (const entry of bassNotes) {
+      // Check downbeats (beat 0, 4, 8, ...)
+      if (entry.beat % 4 === 0) {
+        totalDownbeats++;
+        if (entry.note === entry.chordRoot) {
+          alignedDownbeats++;
+        }
+      }
+    }
+  }
+
+  if (totalDownbeats > 0) {
+    const alignPct = (alignedDownbeats / totalDownbeats) * 100;
+    if (alignPct >= 80) {
+      checks.push({ level: 'pass', msg: `Bass-chord alignment: ${alignPct.toFixed(0)}% root on downbeats (${alignedDownbeats}/${totalDownbeats})` });
+    } else if (alignPct >= 60) {
+      checks.push({ level: 'warn', msg: `Bass-chord alignment weak: ${alignPct.toFixed(0)}% root on downbeats` });
+    } else {
+      checks.push({ level: 'error', msg: `Bass-chord misalignment: ${alignPct.toFixed(0)}% root on downbeats (expected ≥80%)` });
+    }
+  }
+
+  // 2. Climax positioning — peak energy sections should be in the second half
+  if (sections.length >= 4) {
+    const midpoint = Math.floor(sections.length / 2);
+    const firstHalf = sections.slice(0, midpoint);
+    const secondHalf = sections.slice(midpoint);
+    const maxFirst = Math.max(...firstHalf.map(s => s.intensity));
+    const maxSecond = Math.max(...secondHalf.map(s => s.intensity));
+    if (maxSecond >= maxFirst) {
+      checks.push({ level: 'pass', msg: `Climax in second half (peak ${maxSecond.toFixed(2)})` });
+    } else {
+      checks.push({ level: 'warn', msg: `Climax in first half (${maxFirst.toFixed(2)} > ${maxSecond.toFixed(2)})` });
+    }
+  }
+
+  return checks;
+}
+
 // ─── Arrangement Evaluation ─────────────────────────────────
 
 /**
@@ -267,9 +326,10 @@ function countTracks(section) {
 export function evaluateSong(arrangement, audioBuffer = null) {
   const structure = evaluateStructure(arrangement);
   const audio = audioBuffer ? evaluateAudio(audioBuffer) : [];
+  const harmony = evaluateHarmony(arrangement);
   const arr = evaluateArrangement(arrangement);
 
-  const allChecks = [...structure, ...audio, ...arr];
+  const allChecks = [...structure, ...audio, ...harmony, ...arr];
   const pass = allChecks.filter(c => c.level === 'pass').length;
   const warn = allChecks.filter(c => c.level === 'warn').length;
   const error = allChecks.filter(c => c.level === 'error').length;
@@ -282,6 +342,7 @@ export function evaluateSong(arrangement, audioBuffer = null) {
   return {
     structure,
     audio,
+    harmony,
     arrangement: arr,
     summary: { pass, warn, error, score },
   };
@@ -304,6 +365,13 @@ export function formatReport(results) {
   if (results.audio.length) {
     lines.push('── Audio ──');
     for (const check of results.audio) {
+      lines.push(`${icon[check.level]} ${check.msg}`);
+    }
+  }
+
+  if (results.harmony && results.harmony.length) {
+    lines.push('── Harmony ──');
+    for (const check of results.harmony) {
       lines.push(`${icon[check.level]} ${check.msg}`);
     }
   }

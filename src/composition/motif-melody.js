@@ -291,6 +291,34 @@ function applyClimax(events, scaleNotes) {
   }
 }
 
+function clampSectionRegister(events, sectionName, scaleNotes, baseScaleLength) {
+  const minOctaveBySection = {
+    chorus: 6,
+    drop: 6,
+  };
+
+  const minOctave = minOctaveBySection[sectionName];
+  if (!minOctave) return;
+
+  for (const event of events) {
+    if (!event.note || event.isRest) continue;
+    const match = event.note.match(/^([A-G][#b]?)(\d)$/);
+    if (!match) continue;
+    let octave = parseInt(match[2], 10);
+    if (octave >= minOctave) continue;
+
+    let idx = scaleNotes.indexOf(event.note);
+    while (idx >= 0 && idx + baseScaleLength < scaleNotes.length && octave < minOctave) {
+      idx += baseScaleLength;
+      const raised = scaleNotes[idx];
+      const raisedMatch = raised.match(/^([A-G][#b]?)(\d)$/);
+      if (!raisedMatch) break;
+      event.note = raised;
+      octave = parseInt(raisedMatch[2], 10);
+    }
+  }
+}
+
 // ─── Breathing System ────────────────────────────────────────
 
 /**
@@ -586,6 +614,8 @@ export function generateMotifMelody(opts) {
       }
     }
   }
+
+  clampSectionRegister(withBreathing, sectionName, scaleNotes, baseScale.length);
 
   // Filter to only events within the section range
   return withBreathing.filter(e => e.stepIndex < totalSteps);

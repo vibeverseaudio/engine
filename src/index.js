@@ -291,7 +291,7 @@ async function composeSong(opts = {}) {
   console.log(`   Ableton project: ${alsResult.path} (${alsResult.tracks} tracks)`);
 
   // Evaluate song quality
-  const evalResults = evaluateSong(arrangement, audio.left);
+  const evalResults = evaluateSong(arrangement, buildEvalBuffer(audio));
   console.log(`\n--- Evaluation (${evalResults.summary.score}/100) ---`);
   if (opts.showEvaluation) {
     console.log(formatReport(evalResults));
@@ -440,6 +440,18 @@ async function reanalyze() {
 
 const SHOWCASE_DIR = join(PROJECT_ROOT, 'showcase');
 
+function buildEvalBuffer(stereoAudio) {
+  const left = stereoAudio?.left;
+  const right = stereoAudio?.right;
+  if (!(left instanceof Float32Array)) return null;
+  if (!(right instanceof Float32Array) || right.length !== left.length) return left;
+  const mono = new Float32Array(left.length);
+  for (let i = 0; i < left.length; i++) {
+    mono[i] = (left[i] + right[i]) * 0.5;
+  }
+  return mono;
+}
+
 async function demoShowcase() {
   console.log('╔═══════════════════════════════════════════════════════╗');
   console.log('║         AI Music Engine - Showcase Generator          ║');
@@ -540,7 +552,7 @@ async function demoShowcase() {
     lineageLines.push(`  Arp: ${lineage.arpEngine}`);
 
     // Evaluate song quality
-    const evalResults = evaluateSong(arrangement, audio.left);
+    const evalResults = evaluateSong(arrangement, buildEvalBuffer(audio));
     lineageLines.push('');
     lineageLines.push('── Evaluation ──');
     lineageLines.push(formatReport(evalResults));

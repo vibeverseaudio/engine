@@ -610,7 +610,14 @@ export class Mixer {
       }
 
       // Harmonic stems
-      const harmonicTracks = { chords: section.chords, bass: section.bass, melody: section.melody, counterMelody: section.counterMelody, arp: section.arp };
+      const harmonicTracks = {
+        chords: section.chords,
+        bass: section.bass,
+        melody: section.melody,
+        counterMelody: section.counterMelody,
+        arp: section.arp,
+        pad: section.pad,
+      };
       for (const [name, buffer] of Object.entries(harmonicTracks)) {
         if (buffer) {
           if (!trackBuffers[name]) trackBuffers[name] = new Float32Array(totalSamples);

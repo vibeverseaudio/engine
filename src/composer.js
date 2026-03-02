@@ -96,6 +96,12 @@ const DRUM_PATTERNS = {
     snare: [0, 0, 0, 0, 1, 0, 0, 0.5, 0, 0, 0, 0.5, 1, 0, 0, 0],
     hihat: [1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0],
   },
+  jazz: {
+    // Swing-ish ride feel with backbeat accents.
+    kick:  [1, 0, 0, 0, 0.3, 0, 0, 0, 0.7, 0, 0, 0, 0.4, 0, 0, 0],
+    snare: [0, 0, 0, 0, 0.7, 0, 0.25, 0, 0, 0, 0, 0, 0.9, 0, 0.3, 0],
+    hihat: [0.8, 0, 0.45, 0, 0.75, 0, 0.5, 0, 0.8, 0, 0.45, 0, 0.75, 0, 0.5, 0],
+  },
   dnb: {
     kick:  [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0],
     snare: [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0],
@@ -1169,7 +1175,8 @@ export class Composer {
       // Synthesis fallback
       const bassType = this.genre === 'edm' ? 'reese' :
                        this.genre === 'lofi' ? 'sub' :
-                       this.genre === 'rock' ? 'pluck' : 'sub';
+                       this.genre === 'rock' ? 'pluck' :
+                       this.genre === 'jazz' ? 'pluck' : 'sub';
 
       for (let bar = 0; bar < bars; bar++) {
         const barEnergy = sectionEnergy ? sectionEnergy[bar]?.energy ?? intensity : intensity;
@@ -1488,6 +1495,7 @@ export class Composer {
     const genreMap = {
       pop: 'basic', rock: 'basic', edm: 'house', lofi: 'lofi',
       hiphop: 'hiphop', trap: 'trap', dnb: 'dnb', house: 'house',
+      jazz: 'jazz',
     };
     return genreMap[this.genre] || 'basic';
   }

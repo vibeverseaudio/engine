@@ -234,7 +234,9 @@ export function evaluateArrangement(arrangement) {
     if (s.chords && hasAudio(s.chords)) count++;
     if (s.bass && hasAudio(s.bass)) count++;
     if (s.melody && hasAudio(s.melody)) count++;
+    if (s.counterMelody && hasAudio(s.counterMelody)) count++;
     if (s.arp && hasAudio(s.arp)) count++;
+    if (s.pad && hasAudio(s.pad)) count++;
     return { name: s.name, count, intensity: s.intensity };
   });
 
@@ -262,10 +264,14 @@ export function evaluateArrangement(arrangement) {
     if (occurrences.length >= 2) {
       const first = occurrences[0];
       const second = occurrences[1];
-      // Check if track count differs (indicating variation)
+      // Check track-count/intensity deltas and lightweight audio fingerprints.
       const countFirst = countTracks(first);
       const countSecond = countTracks(second);
-      if (countFirst !== countSecond || Math.abs(first.intensity - second.intensity) > 0.05) {
+      const sigFirst = sectionSignature(first);
+      const sigSecond = sectionSignature(second);
+      const sameShape = signaturesSimilar(sigFirst, sigSecond);
+
+      if (countFirst !== countSecond || Math.abs(first.intensity - second.intensity) > 0.05 || !sameShape) {
         checks.push({ level: 'pass', msg: `${name} 2 differs from ${name} 1 (tracks: ${countFirst}→${countSecond})` });
       } else {
         checks.push({ level: 'warn', msg: `${name} 2 identical to ${name} 1 (both ${countFirst} tracks, same intensity)` });
@@ -310,8 +316,53 @@ function countTracks(section) {
   if (section.chords && hasAudio(section.chords)) count++;
   if (section.bass && hasAudio(section.bass)) count++;
   if (section.melody && hasAudio(section.melody)) count++;
+  if (section.counterMelody && hasAudio(section.counterMelody)) count++;
   if (section.arp && hasAudio(section.arp)) count++;
+  if (section.pad && hasAudio(section.pad)) count++;
   return count;
+}
+
+function trackProfile(buffer) {
+  if (!(buffer instanceof Float32Array) || buffer.length === 0) return null;
+  let sumSq = 0;
+  let nonSilent = 0;
+  for (let i = 0; i < buffer.length; i++) {
+    const v = buffer[i];
+    sumSq += v * v;
+    if (Math.abs(v) > 0.001) nonSilent++;
+  }
+  return {
+    rms: Math.sqrt(sumSq / buffer.length),
+    activity: nonSilent / buffer.length,
+  };
+}
+
+function sectionSignature(section) {
+  const signature = {};
+  const drumEntries = Object.entries(section.drums || {}).filter(([name]) => !name.startsWith('_'));
+  for (const [name, buf] of drumEntries) {
+    signature[name] = trackProfile(buf);
+  }
+
+  const harmonicTracks = ['chords', 'bass', 'melody', 'counterMelody', 'arp', 'pad'];
+  for (const name of harmonicTracks) {
+    signature[name] = trackProfile(section[name]);
+  }
+
+  return signature;
+}
+
+function signaturesSimilar(a, b) {
+  const tracks = new Set([...Object.keys(a), ...Object.keys(b)]);
+  for (const track of tracks) {
+    const p1 = a[track];
+    const p2 = b[track];
+    if (!p1 && !p2) continue;
+    if (!p1 || !p2) return false;
+    if (Math.abs(p1.rms - p2.rms) > 0.01) return false;
+    if (Math.abs(p1.activity - p2.activity) > 0.05) return false;
+  }
+  return true;
 }
 
 // ─── Main Evaluator ─────────────────────────────────────────

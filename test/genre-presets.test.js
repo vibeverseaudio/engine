@@ -62,6 +62,46 @@ describe('Genre Track Presets', () => {
       }
     }
   });
+
+  it('every genre has at least one insert effect on harmonic tracks', () => {
+    const harmonicTracks = ['chords', 'melody'];
+    for (const genre of PRESET_GENRES) {
+      const tracks = GENRE_TRACK_PRESETS[genre];
+      let hasInsert = false;
+      for (const track of harmonicTracks) {
+        if (!tracks[track]) continue;
+        for (const fx of INSERT_EFFECTS) {
+          if (tracks[track][fx]?.enabled === true) {
+            hasInsert = true;
+            break;
+          }
+        }
+        if (hasInsert) break;
+      }
+      assert.ok(hasInsert, `${genre} should have at least one insert effect on chords or melody`);
+    }
+  });
+
+  it('pad track has effects in at least 7/9 genres', () => {
+    let genresWithPadEffects = 0;
+    for (const genre of PRESET_GENRES) {
+      const padEffects = GENRE_TRACK_PRESETS[genre]?.pad || {};
+      if (Object.keys(padEffects).length > 0) {
+        genresWithPadEffects++;
+      }
+    }
+    assert.ok(genresWithPadEffects >= 7,
+      `pad track should have effects in at least 7 genres, got ${genresWithPadEffects}`);
+  });
+
+  it('jazz harmonic tracks have chorus', () => {
+    const jazzTracks = GENRE_TRACK_PRESETS.jazz;
+    const harmonicWithChorus = ['chords', 'melody', 'counterMelody', 'pad', 'arp'];
+    for (const track of harmonicWithChorus) {
+      assert.ok(jazzTracks[track]?.chorus?.enabled === true,
+        `jazz/${track} should have chorus enabled`);
+    }
+  });
 });
 
 describe('resolveTrackEffects', () => {

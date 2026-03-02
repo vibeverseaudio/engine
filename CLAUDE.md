@@ -116,7 +116,7 @@ Exporters (exporters/reaper-project.js, exporters/ableton-project.js) — DAW pr
 
 ## Testing
 
-- **170 total tests**: 78 unit + 82 integration/E2E + 10 new (genre-presets, limiter, mixer)
+- **403 total tests**: 372 unit/integration + 31 Playwright E2E
 - **Integration tests** (`test/*.test.js`): `node:test` + `assert/strict`, no mock libraries
   - `effects.test.js` — saturation, chorus, bitcrusher, sidechain (18 tests)
   - `ai-bridge.test.js` — server availability check (3 tests)
@@ -124,6 +124,7 @@ Exporters (exporters/reaper-project.js, exporters/ableton-project.js) — DAW pr
   - `kits.test.js` — load/save/delete/auto-generate kits (14 tests)
   - `mixer-effects.test.js` — per-track effects pipeline, WAV/stem export (14 tests)
   - `server-api.test.js` — HTTP API endpoints on port 3456 (14 tests)
+  - `synth-quality.test.js` — arp unison/SVF/saturation, synth saturation/vibrato, SYNTH_PRESETS (15 tests)
 - **E2E tests** (`test/e2e/ui.test.js`): Playwright, 31 browser tests
 - **Fixture pattern**: temp dirs in `test/.fixtures/<name>/` cleaned up with `before()/after()`
 

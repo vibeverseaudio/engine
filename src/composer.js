@@ -225,6 +225,57 @@ const ARP_CONFIGS = {
   },
 };
 
+// ─── Genre-Specific Synth Presets ─────────────────────────────
+// Controls melody and arp synth character per genre.
+
+export const SYNTH_PRESETS = {
+  lofi: {
+    melody: { waveform: 'sine', osc2Mix: 0.15, osc2Detune: 3, vibrato: 2.5, vibratoDepth: 8, saturationDrive: 1.3, saturationMix: 0.25, attack: 0.03, decay: 0.15, sustain: 0.55, release: 0.2, baseGain: 0.38 },
+    arp:   { voices: 2, detuneSpread: 8, filterQ: 1.5, filterEnvAmount: 0.3, saturationDrive: 1.0 },
+    pad:   { voices: 2, detuneSpread: 8, attack: 0.4, decay: 0.3, sustain: 0.6, release: 0.4, filterCutoff: 2000, gain: 0.30 },
+  },
+  edm: {
+    melody: { waveform: 'sawtooth', osc2Mix: 0.4, osc2Detune: 8, vibrato: 0, vibratoDepth: 0, saturationDrive: 2.0, saturationMix: 0.35, attack: 0.005, decay: 0.08, sustain: 0.6, release: 0.08, baseGain: 0.45 },
+    arp:   { voices: 5, detuneSpread: 18, filterQ: 4.0, filterEnvAmount: 0.6, saturationDrive: 1.5 },
+    pad:   { voices: 5, detuneSpread: 20, attack: 0.1, decay: 0.2, sustain: 0.7, release: 0.3, filterCutoff: 4000, gain: 0.35 },
+  },
+  hiphop: {
+    melody: { waveform: 'triangle', osc2Mix: 0.2, osc2Detune: 4, vibrato: 3, vibratoDepth: 6, saturationDrive: 1.0, saturationMix: 0.15, attack: 0.015, decay: 0.12, sustain: 0.5, release: 0.15, baseGain: 0.40 },
+    arp:   { voices: 2, detuneSpread: 10, filterQ: 2.0, filterEnvAmount: 0.3, saturationDrive: 0 },
+    pad:   { voices: 2, detuneSpread: 6, attack: 0.3, decay: 0.25, sustain: 0.55, release: 0.35, filterCutoff: 2500, gain: 0.28 },
+  },
+  pop: {
+    melody: { waveform: 'triangle', osc2Mix: 0.25, osc2Detune: 5, vibrato: 4, vibratoDepth: 10, saturationDrive: 0, saturationMix: 0, attack: 0.01, decay: 0.1, sustain: 0.6, release: 0.12, baseGain: 0.42 },
+    arp:   { voices: 3, detuneSpread: 12, filterQ: 2.5, filterEnvAmount: 0.4, saturationDrive: 0 },
+    pad:   { voices: 3, detuneSpread: 12, attack: 0.2, decay: 0.2, sustain: 0.65, release: 0.3, filterCutoff: 3500, gain: 0.32 },
+  },
+  trap: {
+    melody: { waveform: 'square', osc2Mix: 0.3, osc2Detune: 6, vibrato: 0, vibratoDepth: 0, saturationDrive: 2.5, saturationMix: 0.4, attack: 0.005, decay: 0.08, sustain: 0.5, release: 0.08, baseGain: 0.42 },
+    arp:   { voices: 4, detuneSpread: 15, filterQ: 3.5, filterEnvAmount: 0.5, saturationDrive: 2.0 },
+    pad:   { voices: 3, detuneSpread: 10, attack: 0.15, decay: 0.2, sustain: 0.6, release: 0.3, filterCutoff: 3000, gain: 0.30 },
+  },
+  rock: {
+    melody: { waveform: 'sawtooth', osc2Mix: 0.35, osc2Detune: 7, vibrato: 5, vibratoDepth: 12, saturationDrive: 2.5, saturationMix: 0.35, attack: 0.008, decay: 0.1, sustain: 0.55, release: 0.1, baseGain: 0.44 },
+    arp:   { voices: 3, detuneSpread: 14, filterQ: 2.0, filterEnvAmount: 0.4, saturationDrive: 1.5 },
+    pad:   { voices: 4, detuneSpread: 18, attack: 0.15, decay: 0.2, sustain: 0.6, release: 0.3, filterCutoff: 3500, gain: 0.35 },
+  },
+  house: {
+    melody: { waveform: 'sawtooth', osc2Mix: 0.3, osc2Detune: 6, vibrato: 0, vibratoDepth: 0, saturationDrive: 1.5, saturationMix: 0.25, attack: 0.008, decay: 0.1, sustain: 0.55, release: 0.1, baseGain: 0.42 },
+    arp:   { voices: 4, detuneSpread: 16, filterQ: 3.5, filterEnvAmount: 0.5, saturationDrive: 1.0 },
+    pad:   { voices: 4, detuneSpread: 16, attack: 0.15, decay: 0.2, sustain: 0.65, release: 0.3, filterCutoff: 3800, gain: 0.33 },
+  },
+  dnb: {
+    melody: { waveform: 'sawtooth', osc2Mix: 0.35, osc2Detune: 8, vibrato: 0, vibratoDepth: 0, saturationDrive: 2.0, saturationMix: 0.3, attack: 0.005, decay: 0.08, sustain: 0.55, release: 0.08, baseGain: 0.44 },
+    arp:   { voices: 5, detuneSpread: 20, filterQ: 4.0, filterEnvAmount: 0.6, saturationDrive: 1.5 },
+    pad:   { voices: 4, detuneSpread: 18, attack: 0.1, decay: 0.2, sustain: 0.65, release: 0.3, filterCutoff: 4000, gain: 0.35 },
+  },
+  jazz: {
+    melody: { waveform: 'sine', osc2Mix: 0.1, osc2Detune: 2, vibrato: 4, vibratoDepth: 8, saturationDrive: 0, saturationMix: 0, attack: 0.02, decay: 0.15, sustain: 0.6, release: 0.2, baseGain: 0.38 },
+    arp:   { voices: 1, detuneSpread: 0, filterQ: 1.0, filterEnvAmount: 0, saturationDrive: 0 },
+    pad:   { voices: 2, detuneSpread: 5, attack: 0.35, decay: 0.3, sustain: 0.6, release: 0.4, filterCutoff: 2200, gain: 0.28 },
+  },
+};
+
 /**
  * Main composition engine.
  */
@@ -630,6 +681,15 @@ export class Composer {
       arpTrack = this.generateArpSection(progression, barsPerSection, intensity, { sectionEnergy });
     }
 
+    // Pad: textural layer active in choruses, drops, bridges at moderate+ intensity
+    let padTrack = null;
+    const padActive = sectionActivation
+      ? activeBars('pad') >= activationThreshold
+      : ['chorus', 'drop', 'bridge'].includes(sectionName) && intensity >= 0.5;
+    if (padActive && chordsActive) {
+      padTrack = this.generatePadSection(progression, barsPerSection, intensity, sectionName, { sectionEnergy, harmonicRhythmType });
+    }
+
     // Add noise riser for buildup sections
     if (sectionName === 'buildup') {
       const riser = generateNoiseRiser(barsPerSection * this.barDuration, 0.25);
@@ -674,7 +734,7 @@ export class Composer {
       }
 
       // Mute harmonic tracks
-      const harmonicBufs = [chordTrack, bassTrack, melodyTrack, arpTrack, counterMelodyTrack];
+      const harmonicBufs = [chordTrack, bassTrack, melodyTrack, arpTrack, counterMelodyTrack, padTrack];
       for (const buf of harmonicBufs) {
         if (!buf) continue;
         for (let i = muteStart; i < buf.length; i++) {
@@ -698,6 +758,7 @@ export class Composer {
       melody: melodyTrack,
       counterMelody: counterMelodyTrack,
       arp: arpTrack,
+      pad: padTrack,
       // Energy data for section-aware mixing
       energyCurve: sectionEnergy || [],
       // Metadata for evaluation
@@ -928,17 +989,100 @@ export class Composer {
 
         const chordDuration = chordDurationBeats * this.beatDuration;
 
+        const padPreset = SYNTH_PRESETS[this.genre]?.pad || SYNTH_PRESETS.pop.pad;
         const padAudio = generatePad(chord.notes, {
           duration: chordDuration,
-          gain: 0.3 * barEnergy,
-          attack: sectionName === 'intro' ? 0.5 : 0.2,
-          release: 0.3,
-          filterCutoff: 1500 + 2000 * barEnergy,
+          voices: padPreset.voices,
+          detuneSpread: padPreset.detuneSpread,
+          gain: padPreset.gain * barEnergy,
+          attack: sectionName === 'intro' ? Math.max(padPreset.attack, 0.5) : padPreset.attack,
+          decay: padPreset.decay || 0.2,
+          sustain: padPreset.sustain || 0.6,
+          release: padPreset.release || 0.3,
+          filterCutoff: padPreset.filterCutoff + 2000 * barEnergy,
         });
 
         WavWriter.overlay(buffer, padAudio, beat * beatSamples, 1.0);
         beat += chordDurationBeats;
       }
+    }
+
+    return buffer;
+  }
+
+  /**
+   * Generate a dedicated pad track — sustained textural layer distinct from chords.
+   * Higher octave, slower attack, darker cutoff, softer gain than the chord track.
+   */
+  generatePadSection(progression, bars, intensity, sectionName, opts = {}) {
+    const { sectionEnergy = null, harmonicRhythmType = 'whole' } = opts;
+    const barSamples = durationToSamples(this.barDuration);
+    const beatSamples = durationToSamples(this.beatDuration);
+    const totalSamples = bars * barSamples;
+    const buffer = new Float32Array(totalSamples);
+
+    const padPreset = SYNTH_PRESETS[this.genre]?.pad || SYNTH_PRESETS.pop.pad;
+
+    // Pad-specific modifications: darker, wider, softer than chord track
+    const padAttack = Math.max(padPreset.attack, 0.3); // Slower attack
+    const padCutoff = padPreset.filterCutoff * 0.7;    // Darker
+    const padDetune = padPreset.detuneSpread * 1.2;    // Wider detuning
+
+    // Build chord schedule from harmonic rhythm
+    const harmonicBeats = getHarmonicRhythm(harmonicRhythmType, progression.length);
+    const totalChordBeats = harmonicBeats.reduce((a, b) => a + b, 0);
+    const chordSchedule = [];
+    let beatCursor = 0;
+    for (let ci = 0; ci < progression.length; ci++) {
+      chordSchedule.push({
+        chord: progression[ci],
+        startBeat: beatCursor,
+        durationBeats: harmonicBeats[ci],
+      });
+      beatCursor += harmonicBeats[ci];
+    }
+
+    const totalBeats = bars * 4;
+
+    for (let beat = 0; beat < totalBeats; ) {
+      const info = getChordAtBeat(progression, beat, harmonicBeats);
+      const chord = info.chord;
+      const bar = Math.floor(beat / 4);
+      const barEnergy = sectionEnergy ? sectionEnergy[bar]?.energy ?? intensity : intensity;
+
+      // Find how many beats this chord lasts from current position
+      const cycleBeat = beat % totalChordBeats;
+      let chordDurationBeats = 4;
+      for (const entry of chordSchedule) {
+        if (cycleBeat >= entry.startBeat && cycleBeat < entry.startBeat + entry.durationBeats) {
+          chordDurationBeats = entry.startBeat + entry.durationBeats - cycleBeat;
+          break;
+        }
+      }
+      chordDurationBeats = Math.min(chordDurationBeats, totalBeats - beat);
+      const chordDuration = chordDurationBeats * this.beatDuration;
+
+      // Shift notes up one octave for register separation from chords
+      const padNotes = chord.notes.map(note => {
+        const match = note.match(/^([A-G][#b]?)(\d)$/);
+        if (!match) return note;
+        return `${match[1]}${parseInt(match[2]) + 1}`;
+      });
+
+      const padAudio = generatePad(padNotes, {
+        duration: chordDuration,
+        voices: padPreset.voices,
+        detuneSpread: padDetune,
+        gain: padPreset.gain * 0.6 * barEnergy, // Softer — background texture
+        attack: padAttack,
+        decay: padPreset.decay || 0.2,
+        sustain: padPreset.sustain || 0.6,
+        release: padPreset.release || 0.3,
+        filterCutoff: padCutoff + 1000 * barEnergy,
+      });
+
+      WavWriter.overlay(buffer, padAudio, beat * beatSamples, 1.0);
+      beat += chordDurationBeats;
     }
 
     return buffer;
@@ -1069,8 +1213,9 @@ export class Composer {
     const stepSamples = durationToSamples(this.stepDuration);
     const buffer = new Float32Array(totalSamples);
 
-    const melodyWaveform = this.genre === 'edm' ? 'sawtooth' :
-                           this.genre === 'lofi' ? 'sine' : 'triangle';
+    // Use genre preset for synth character
+    const preset = SYNTH_PRESETS[this.genre]?.melody || SYNTH_PRESETS.pop.melody;
+    const effectiveGain = baseGain > 0 ? baseGain : preset.baseGain;
 
     for (const event of events) {
       if (!event.note || event.isRest) continue;
@@ -1100,13 +1245,19 @@ export class Composer {
 
       const noteAudio = generateSynth(event.note, {
         duration: noteDuration,
-        waveform: melodyWaveform,
-        gain: baseGain * barEnergy * velocity,
-        attack: this.genre === 'lofi' ? 0.03 : 0.01,
-        decay: 0.1,
-        sustain: 0.5,
-        release: this.genre === 'lofi' ? 0.2 : 0.1,
+        waveform: preset.waveform,
+        gain: effectiveGain * barEnergy * velocity,
+        attack: preset.attack,
+        decay: preset.decay,
+        sustain: preset.sustain,
+        release: preset.release,
         filterCutoff: melodyCutoff,
+        vibrato: preset.vibrato,
+        vibratoDepth: preset.vibratoDepth,
+        osc2Mix: preset.osc2Mix,
+        osc2Detune: preset.osc2Detune,
+        saturationDrive: preset.saturationDrive,
+        saturationMix: preset.saturationMix,
       });
 
       const offset = event.stepIndex * stepSamples + timingOffset;
@@ -1141,6 +1292,50 @@ export class Composer {
       return { buffer, events: [] };
     }
 
+    // Per-note sample-based melody: use imported one-shot synth samples (rhodes, pluck, etc.)
+    if (resolved && resolved.sample.classification !== 'loop') {
+      const baseSample = resolved.audio;
+      const baseKey = resolved.sample.key;
+
+      const melodyEvents = generateMotifMelody({
+        key: this.key,
+        scaleName: this.genre === 'lofi' ? 'pentatonicMinor' :
+                   this.genre === 'edm' ? 'minor' :
+                   this.genre === 'hiphop' ? 'pentatonicMinor' :
+                   this.genre === 'blues' ? 'blues' : 'major',
+        progression,
+        bars,
+        genre: this.genre,
+        sectionName,
+        variation,
+        seedMotif: this._songSeedMotif || null,
+        occurrence,
+        harmonicRhythmType,
+      });
+
+      for (const event of melodyEvents) {
+        if (!event.note || event.isRest) continue;
+        const noteDuration = (event.duration || 2) * this.stepDuration;
+        const noteSamples = durationToSamples(noteDuration);
+        const noteRoot = event.note.replace(/\d$/, '');
+
+        let audio = baseKey ? transposeSample(baseSample, baseKey, noteRoot) : baseSample;
+        audio = fitToLength(audio, noteSamples);
+
+        const barIdx = Math.floor(event.stepIndex / 16);
+        const barEnergy = sectionEnergy && sectionEnergy[barIdx]
+          ? sectionEnergy[barIdx].energy : intensity;
+        audio = normalizeSample(audio, 0.40 * barEnergy * (event.velocity || 0.8));
+
+        const offset = event.stepIndex * stepSamples;
+        if (offset >= 0 && offset < totalSamples) {
+          WavWriter.overlay(buffer, audio, Math.floor(offset), 1.0);
+        }
+      }
+
+      return { buffer, events: melodyEvents };
+    }
+
     // --- Motif-based melody (primary) ---
     const scaleForGenre = this.genre === 'lofi' ? 'pentatonicMinor' :
                           this.genre === 'edm' ? 'minor' :
@@ -1160,8 +1355,9 @@ export class Composer {
       harmonicRhythmType,
     });
 
+    const melodyPreset = SYNTH_PRESETS[this.genre]?.melody || SYNTH_PRESETS.pop.melody;
     const renderedBuffer = this.renderMelodyEvents(
-      melodyEvents, bars, 0.3, sectionName, sectionEnergy, intensity
+      melodyEvents, bars, melodyPreset.baseGain, sectionName, sectionEnergy, intensity
     );
     WavWriter.overlay(buffer, renderedBuffer, 0, 1.0);
 
@@ -1178,6 +1374,7 @@ export class Composer {
     const buffer = new Float32Array(totalSamples);
 
     const cfg = ARP_CONFIGS[this.genre] || ARP_CONFIGS.pop;
+    const synthPreset = SYNTH_PRESETS[this.genre]?.arp || SYNTH_PRESETS.pop.arp;
 
     // Pick config for this section — consistent within section, varies between sections
     const arpPattern = pick(cfg.patterns);
@@ -1216,6 +1413,12 @@ export class Composer {
         waveform,
         gain,
         filterCutoff,
+        // Synth quality params from genre preset
+        voices: synthPreset.voices,
+        detuneSpread: synthPreset.detuneSpread,
+        filterQ: synthPreset.filterQ,
+        filterEnvAmount: synthPreset.filterEnvAmount,
+        saturationDrive: synthPreset.saturationDrive,
       });
 
       WavWriter.overlay(buffer, arpAudio, bar * barSamples, 1.0);

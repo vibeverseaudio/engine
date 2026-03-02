@@ -94,6 +94,80 @@ export function noteToMidi(note) {
 }
 
 /**
+ * Convert a MIDI note number to a note name string.
+ * Inverse of noteToMidi: midiToNote(60) → 'C4'
+ */
+export function midiToNote(midi) {
+  const noteIdx = ((midi % 12) + 12) % 12;
+  const octave = Math.floor(midi / 12) - 1;
+  return `${NOTE_NAMES[noteIdx]}${octave}`;
+}
+
+/**
+ * Get a chord inversion by shifting bottom N notes up an octave.
+ * @param {string} root - Root note name
+ * @param {string} type - Chord type
+ * @param {number} octave - Base octave
+ * @param {number} inversion - 0=root, 1=first, 2=second, etc.
+ * @returns {string[]} Note names with octaves, sorted ascending
+ */
+export function getChordInversion(root, type = 'major', octave = 4, inversion = 0) {
+  const rootNotes = getChord(root, type, octave);
+  const midiNotes = rootNotes.map(n => noteToMidi(n));
+
+  // Shift bottom N notes up by 12 semitones
+  const inv = Math.min(inversion, midiNotes.length - 1);
+  for (let i = 0; i < inv; i++) {
+    midiNotes[i] += 12;
+  }
+
+  // Sort ascending
+  midiNotes.sort((a, b) => a - b);
+  return midiNotes.map(m => midiToNote(m));
+}
+
+/**
+ * Voice-lead from previous chord to next chord by choosing the inversion
+ * with minimum total voice movement.
+ * @param {string[]} prevNotes - Previous chord notes (e.g. ['C3','E3','G3'])
+ * @param {string} nextRoot - Root note name of next chord
+ * @param {string} nextType - Chord type of next chord
+ * @param {number} octave - Base octave
+ * @returns {string[]} Best inversion of next chord for smooth voice leading
+ */
+export function voiceLead(prevNotes, nextRoot, nextType, octave) {
+  const prevMidi = prevNotes.map(n => noteToMidi(n));
+  const intervals = CHORD_TYPES[nextType] || CHORD_TYPES.major;
+  const maxInversion = intervals.length;
+
+  let bestNotes = null;
+  let bestCost = Infinity;
+
+  for (let inv = 0; inv < maxInversion; inv++) {
+    const candidate = getChordInversion(nextRoot, nextType, octave, inv);
+    const candidateMidi = candidate.map(n => noteToMidi(n));
+
+    // Compute total voice movement matched by position
+    // Handle different chord sizes by comparing up to the shorter length
+    const len = Math.min(prevMidi.length, candidateMidi.length);
+    let cost = 0;
+    for (let i = 0; i < len; i++) {
+      cost += Math.abs(prevMidi[i] - candidateMidi[i]);
+    }
+    // Penalize extra notes lightly
+    cost += Math.abs(prevMidi.length - candidateMidi.length) * 6;
+
+    if (cost < bestCost || (cost === bestCost && candidateMidi.length > 0 &&
+        Math.abs(candidateMidi[0] - prevMidi[0]) < Math.abs(noteToMidi(bestNotes[0]) - prevMidi[0]))) {
+      bestCost = cost;
+      bestNotes = candidate;
+    }
+  }
+
+  return bestNotes || getChord(nextRoot, nextType, octave);
+}
+
+/**
  * Get the notes in a given scale.
  * @param {string} root - Root note name (e.g. 'C', 'F#')
  * @param {string} scaleName - Scale type (e.g. 'major', 'minor', 'pentatonicMinor')

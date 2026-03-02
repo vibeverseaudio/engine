@@ -596,6 +596,8 @@ export function generateSynth(note, opts = {}) {
     osc2Mix = 0.3,          // Passion Engine: second oscillator blend (0 = off)
     osc2Detune = 5,         // Passion Engine: osc2 detuning in cents
     warmth = true,          // Passion Engine: enable attack noise + breathing
+    saturationDrive = 0,    // Pre-filter tanh waveshaping (0 = off)
+    saturationMix = 0,      // Wet/dry blend for saturation (0 = fully dry)
   } = opts;
 
   const freq = typeof note === 'string' ? noteToFreq(note) : midiToFreq(note);
@@ -627,6 +629,12 @@ export function generateSynth(note, opts = {}) {
     if (osc2Fn && osc2Mix > 0) {
       const phase2 = TWO_PI * modFreq * osc2DetuneRatio * t;
       sample += osc2Fn(phase2) * osc2Mix;
+    }
+
+    // Pre-filter saturation: creates harmonics that the filter then shapes
+    if (saturationDrive > 0 && saturationMix > 0) {
+      const saturated = Math.tanh(sample * saturationDrive) / Math.tanh(saturationDrive);
+      sample = sample * (1 - saturationMix) + saturated * saturationMix;
     }
 
     output[i] = sample * env * gain;
@@ -719,6 +727,7 @@ export function generatePad(notes, opts = {}) {
 
 /**
  * Generate an arpeggio pattern from chord notes.
+ * Supports unison voices, SVF filter with resonance, per-step filter envelope, and pre-filter saturation.
  */
 export function generateArp(notes, opts = {}) {
   const {
@@ -729,6 +738,11 @@ export function generateArp(notes, opts = {}) {
     waveform = 'square',
     gain = 0.4,
     filterCutoff = 4000,
+    filterQ = 1,             // SVF resonance (1 = no resonance, higher = more)
+    voices = 1,              // Unison voice count
+    detuneSpread = 12,       // Cents spread across unison voices
+    filterEnvAmount = 0,     // Per-step filter brightness sweep (0 = off)
+    saturationDrive = 0,     // Pre-filter tanh waveshaping (0 = off)
   } = opts;
 
   const noteArray = Array.isArray(notes) ? notes : [notes];
@@ -759,6 +773,14 @@ export function generateArp(notes, opts = {}) {
 
   const oscFn = OSCILLATORS[waveform] || square;
 
+  // Pre-compute unison detune ratios
+  const detuneRatios = [];
+  for (let v = 0; v < voices; v++) {
+    const cents = voices > 1 ? (v - (voices - 1) / 2) * (detuneSpread / (voices - 1)) : 0;
+    detuneRatios.push(Math.pow(2, cents / 1200));
+  }
+  const voiceGain = 1 / Math.sqrt(voices); // Normalize by sqrt for perceived loudness
+
   for (let i = 0; i < numSamples; i++) {
     const stepIdx = Math.floor(i / stepSamples) % sequence.length;
     const note = sequence[stepIdx];
@@ -766,11 +788,39 @@ export function generateArp(notes, opts = {}) {
 
     const t = i / SAMPLE_RATE;
     const posInStep = (i % stepSamples) / stepSamples;
-    const stepEnv = posInStep < 0.1 ? posInStep / 0.1 : Math.exp(-(posInStep - 0.1) * 5);
+    // Improved step envelope: 5% attack, decay to 15% floor (not silence)
+    const stepEnv = posInStep < 0.05
+      ? posInStep / 0.05
+      : 0.15 + 0.85 * Math.exp(-(posInStep - 0.05) * 5);
 
-    output[i] = oscFn(TWO_PI * freq * t) * stepEnv * gain;
+    // Multi-voice unison
+    let sample = 0;
+    for (let v = 0; v < voices; v++) {
+      sample += oscFn(TWO_PI * freq * detuneRatios[v] * t) * voiceGain;
+    }
+
+    // Pre-filter saturation
+    if (saturationDrive > 0) {
+      sample = Math.tanh(sample * saturationDrive) / Math.tanh(saturationDrive);
+    }
+
+    output[i] = sample * stepEnv * gain;
   }
 
+  // SVF with per-step filter envelope when filterEnvAmount > 0
+  if (filterEnvAmount > 0 && filterQ > 1) {
+    const peakCutoff = Math.min(filterCutoff * (1 + filterEnvAmount * 2), 16000);
+    return svFilterModulated(output, (i) => {
+      const posInStep = (i % stepSamples) / stepSamples;
+      // Sweep from peak down to base cutoff within each step
+      return filterCutoff + (peakCutoff - filterCutoff) * Math.exp(-posInStep * 4);
+    }, filterQ);
+  }
+
+  // Static SVF when Q > 1 (resonance requested), else simple lowpass
+  if (filterQ > 1) {
+    return svFilter(output, filterCutoff, filterQ);
+  }
   return lowPass(output, filterCutoff);
 }
 

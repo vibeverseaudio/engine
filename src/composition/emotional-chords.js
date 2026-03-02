@@ -9,7 +9,7 @@
  * - Progression selection that ensures contrast between sections
  */
 
-import { getScale, getChord, NOTE_MAP, NOTE_NAMES } from '../utils/music-theory.js';
+import { getScale, getChord, NOTE_MAP, NOTE_NAMES, voiceLead } from '../utils/music-theory.js';
 
 // ─── Per-Section Progression Database ────────────────────────
 
@@ -244,14 +244,21 @@ export function getSecondaryDominant(key, targetDegree) {
  */
 function realizeProgression(key, degrees, mode = 'major') {
   const scale = getScale(key, mode);
-  return degrees.map(([degree, chordType]) => {
+  const chords = [];
+  for (let i = 0; i < degrees.length; i++) {
+    const [degree, chordType] = degrees[i];
     const root = scale[(degree - 1) % scale.length];
-    return {
-      root,
-      type: chordType,
-      notes: getChord(root, chordType, 3),
-    };
-  });
+    if (i === 0) {
+      // First chord: root position at octave 3
+      chords.push({ root, type: chordType, notes: getChord(root, chordType, 3) });
+    } else {
+      // Subsequent chords: voice-lead from previous
+      const prevNotes = chords[i - 1].notes;
+      const notes = voiceLead(prevNotes, root, chordType, 3);
+      chords.push({ root, type: chordType, notes });
+    }
+  }
+  return chords;
 }
 
 /**

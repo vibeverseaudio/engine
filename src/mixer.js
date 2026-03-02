@@ -25,9 +25,9 @@ const DEFAULT_LEVELS = {
   hihat:  { gain: 0.45, pan: 0.2  },
   bass:   { gain: 0.75, pan: 0.0  },
   chords: { gain: 0.42, pan: -0.1 },
-  melody:       { gain: 0.52, pan: 0.15  },
-  counterMelody:{ gain: 0.38, pan: -0.15 },
-  arp:          { gain: 0.40, pan: -0.2  },
+  melody:       { gain: 0.60, pan: 0.15  },
+  counterMelody:{ gain: 0.45, pan: -0.15 },
+  arp:          { gain: 0.48, pan: -0.2  },
   pad:          { gain: 0.40, pan: 0.0   },
 };
 
@@ -43,7 +43,7 @@ const TRACK_SENDS = {
   melody:       { reverb: 0.15, delay: 0.08, eq: { lowGain: -2, midGain: 1, highGain: 2 } },
   counterMelody:{ reverb: 0.22, delay: 0.10, eq: { lowGain: -3, midGain: 0, highGain: 1 } },
   pad:          { reverb: 0.25, delay: 0.0,  eq: { lowGain: -3, midGain: -1, highGain: 1 } },
-  arp:          { reverb: 0.12, delay: 0.06, eq: { lowGain: -4, midGain: 0, highGain: 2 } },
+  arp:          { reverb: 0.18, delay: 0.10, eq: { lowGain: -2, midGain: 1, highGain: 2 } },
 };
 
 // ─── Genre-aware effect presets ──────────────────────────────

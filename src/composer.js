@@ -185,17 +185,17 @@ const ARP_CONFIGS = {
     patterns: ['up', 'random', 'down'],
     noteValues: ['1/8', '1/16'],
     waveforms: ['sine', 'triangle'],
-    octaveOffset: [1, 2],
+    octaveOffset: [0, 1],
     gainRange: [0.12, 0.22],
     filterRange: [1500, 3500],
   },
   trap: {
     patterns: ['up', 'updown', 'random'],
     noteValues: ['1/16', '1/32'],
-    waveforms: ['square', 'sawtooth'],
-    octaveOffset: [2, 3],
-    gainRange: [0.15, 0.28],
-    filterRange: [2500, 6000],
+    waveforms: ['sine', 'triangle'],
+    octaveOffset: [0, 1],
+    gainRange: [0.12, 0.22],
+    filterRange: [1200, 3000],
   },
   rock: {
     patterns: ['up', 'updown'],
@@ -256,9 +256,9 @@ export const SYNTH_PRESETS = {
     pad:   { voices: 3, detuneSpread: 12, attack: 0.2, decay: 0.2, sustain: 0.65, release: 0.3, filterCutoff: 3500, gain: 0.32 },
   },
   trap: {
-    melody: { waveform: 'square', osc2Mix: 0.3, osc2Detune: 6, vibrato: 0, vibratoDepth: 0, saturationDrive: 2.5, saturationMix: 0.4, attack: 0.005, decay: 0.08, sustain: 0.5, release: 0.08, baseGain: 0.42 },
-    arp:   { voices: 4, detuneSpread: 15, filterQ: 3.5, filterEnvAmount: 0.5, saturationDrive: 2.0 },
-    pad:   { voices: 3, detuneSpread: 10, attack: 0.15, decay: 0.2, sustain: 0.6, release: 0.3, filterCutoff: 3000, gain: 0.30 },
+    melody: { waveform: 'sine', osc2Mix: 0.2, osc2Detune: 3, vibrato: 3, vibratoDepth: 6, saturationDrive: 0.8, saturationMix: 0.1, attack: 0.015, decay: 0.12, sustain: 0.45, release: 0.12, baseGain: 0.40 },
+    arp:   { voices: 2, detuneSpread: 8, filterQ: 1.5, filterEnvAmount: 0.2, saturationDrive: 0.5 },
+    pad:   { voices: 3, detuneSpread: 10, attack: 0.15, decay: 0.2, sustain: 0.6, release: 0.3, filterCutoff: 2000, gain: 0.30 },
   },
   rock: {
     melody: { waveform: 'sawtooth', osc2Mix: 0.35, osc2Detune: 7, vibrato: 5, vibratoDepth: 12, saturationDrive: 2.5, saturationMix: 0.35, attack: 0.008, decay: 0.1, sustain: 0.55, release: 0.1, baseGain: 0.44 },
@@ -1245,6 +1245,8 @@ export class Composer {
 
       const melodyCutoff = this.genre === 'lofi' ? 1500 + 800 * barEnergy :
                            this.genre === 'jazz' ? 2000 + 1000 * barEnergy :
+                           this.genre === 'trap' ? 1200 + 800 * barEnergy :
+                           this.genre === 'hiphop' ? 1500 + 800 * barEnergy :
                            this.genre === 'edm' ? 3000 + 2000 * barEnergy :
                            2500 + 1500 * barEnergy;
 
